@@ -1,7 +1,7 @@
 ---
 title: skill
 description: Install the rung skill so coding agents use rung's workflow.
-since: "unreleased"
+since: "1.1.0"
 ---
 
 Install a skill that teaches coding agents (Claude Code, Codex, opencode) to drive rung: create stacked branches with `rung create`, submit and sync with rung instead of raw `git rebase` or `gh pr create`, read state with `--json`, resolve sync conflicts, and avoid commands that would wait on an interactive prompt.

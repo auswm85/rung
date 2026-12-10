@@ -5,16 +5,36 @@ const entry = Astro.locals.starlightRoute?.entry ?? (Astro.props as any).entry;
 const entryData = entry?.data as any;
 const since = entryData?.since;
 const title = entryData?.title ?? "";
+
+function isNewer(version: string, than: string): boolean {
+  const a = version.split(".").map(Number);
+  const b = than.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return false;
+}
+
+const unreleased = since === "unreleased";
+const upcoming =
+  !!since &&
+  !unreleased &&
+  __LATEST_RELEASE__ !== null &&
+  isNewer(since, __LATEST_RELEASE__);
+const label = unreleased
+  ? "unreleased"
+  : upcoming
+    ? `coming in v${since}`
+    : `v${since}+`;
 ---
 
 <div class="page-title-wrapper">
   <h1 id={PAGE_TITLE_ID}>{title}</h1>
   {
     since && (
-      <span
-        class:list={["version-badge", { unreleased: since === "unreleased" }]}
-      >
-        {since === "unreleased" ? "unreleased" : `v${since}+`}
+      <span class:list={["version-badge", { pending: unreleased || upcoming }]}>
+        {label}
       </span>
     )
   }
@@ -47,7 +67,7 @@ const title = entryData?.title ?? "";
     color: var(--sl-color-black);
   }
 
-  .version-badge.unreleased {
+  .version-badge.pending {
     background-color: var(--sl-color-gray-5);
     color: var(--sl-color-gray-2);
     border: 1px dashed var(--sl-color-gray-4);

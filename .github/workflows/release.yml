@@ -184,6 +184,19 @@ jobs:
           git commit -am "chore: update rung to v${VERSION}"
           git push
 
+  deploy-docs:
+    name: Redeploy Documentation
+    needs: [create-release, build]
+    if: ${{ !contains(github.ref, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Trigger docs deploy
+        run: gh workflow run deploy-docs.yml --repo "${{ github.repository }}" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # Publish to crates.io
   publish-crates:
     name: Publish to crates.io
