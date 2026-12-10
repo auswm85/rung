@@ -41,18 +41,18 @@ categories:
     semver-increment: "major"
     when:
       labels:
-        - "major"
+        - "semver:major"
         - "breaking"
   - type: "version-resolver"
     semver-increment: "minor"
     when:
       labels:
-        - "minor"
+        - "semver:minor"
   - type: "version-resolver"
     semver-increment: "patch"
     when:
       labels:
-        - "patch"
+        - "semver:patch"
 change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
 change-title-escapes: '\<*_&'
 version-resolver:
@@ -68,6 +68,7 @@ autolabeler:
   - label: "chore"
     title:
       - "/^chore/i"
+      - "/^ci/i"
   - label: "enhancement"
     title:
       - "/^feat/i"
