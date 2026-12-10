@@ -49,7 +49,7 @@ secrecy = "0.10"
 chrono = { version = "0.4", features = ["serde"] }
 
 # Terminal output
-colored = "2"
+colored = "3"
 inquire = "0.9"
 console = "0.16"
 indicatif = "0.17"
