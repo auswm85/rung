@@ -1315,7 +1315,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_create_plan_empty_stack() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -1334,7 +1334,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_create_plan_creates_new_prs() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid);
@@ -1359,7 +1359,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_create_plan_updates_existing_prs() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid);
@@ -1397,7 +1397,7 @@ mod tests {
             // When the batch omits a tracked PR (e.g. a partial forge error, not
             // just an absent PR), create_plan must fall back to a per-PR fetch so
             // the real error surfaces rather than a generic "not found".
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid);
@@ -1425,7 +1425,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_create_plan_with_draft() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid);
@@ -1455,7 +1455,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_get_pr_title_and_body() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/test", oid);
             let github = MockGitHubClient::new();
 
@@ -1478,7 +1478,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_execute_create_pr() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid)
@@ -1513,7 +1513,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_execute_update_pr() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid)
@@ -1546,7 +1546,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_execute_multiple_actions() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid)
@@ -1593,7 +1593,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_execute_with_force_push() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid)

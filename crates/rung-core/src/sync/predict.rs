@@ -117,7 +117,7 @@ mod tests {
         }
 
         fn create_branch(&self, _name: &str) -> rung_git::Result<rung_git::Oid> {
-            Ok(rung_git::Oid::zero())
+            Ok(rung_git::Oid::ZERO_SHA1)
         }
 
         fn checkout(&self, _branch: &str) -> rung_git::Result<()> {
@@ -133,11 +133,11 @@ mod tests {
         }
 
         fn branch_commit(&self, _branch: &str) -> rung_git::Result<rung_git::Oid> {
-            Ok(rung_git::Oid::zero())
+            Ok(rung_git::Oid::ZERO_SHA1)
         }
 
         fn remote_branch_commit(&self, _branch: &str) -> rung_git::Result<rung_git::Oid> {
-            Ok(rung_git::Oid::zero())
+            Ok(rung_git::Oid::ZERO_SHA1)
         }
 
         fn branch_commit_message(&self, _branch: &str) -> rung_git::Result<String> {
@@ -149,7 +149,7 @@ mod tests {
             _one: rung_git::Oid,
             _two: rung_git::Oid,
         ) -> rung_git::Result<rung_git::Oid> {
-            Ok(rung_git::Oid::zero())
+            Ok(rung_git::Oid::ZERO_SHA1)
         }
 
         fn commits_between(
@@ -185,11 +185,11 @@ mod tests {
         }
 
         fn create_commit(&self, _message: &str) -> rung_git::Result<rung_git::Oid> {
-            Ok(rung_git::Oid::zero())
+            Ok(rung_git::Oid::ZERO_SHA1)
         }
 
         fn amend_commit(&self, _new_message: Option<&str>) -> rung_git::Result<rung_git::Oid> {
-            Ok(rung_git::Oid::zero())
+            Ok(rung_git::Oid::ZERO_SHA1)
         }
 
         fn rebase_onto(&self, _target: rung_git::Oid) -> rung_git::Result<()> {
@@ -279,7 +279,7 @@ mod tests {
         let repo = MockRepo::new().with_conflicts(
             "feature",
             vec![rung_git::ConflictPrediction {
-                commit: rung_git::Oid::zero(),
+                commit: rung_git::Oid::ZERO_SHA1,
                 commit_summary: "Add feature".to_string(),
                 conflicting_files: vec!["src/lib.rs".to_string()],
             }],
@@ -309,7 +309,7 @@ mod tests {
             .with_conflicts(
                 "feature-a",
                 vec![rung_git::ConflictPrediction {
-                    commit: rung_git::Oid::zero(),
+                    commit: rung_git::Oid::ZERO_SHA1,
                     commit_summary: "Feature A".to_string(),
                     conflicting_files: vec!["file_a.rs".to_string()],
                 }],
@@ -317,7 +317,7 @@ mod tests {
             .with_conflicts(
                 "feature-b",
                 vec![rung_git::ConflictPrediction {
-                    commit: rung_git::Oid::zero(),
+                    commit: rung_git::Oid::ZERO_SHA1,
                     commit_summary: "Feature B".to_string(),
                     conflicting_files: vec!["file_b.rs".to_string()],
                 }],

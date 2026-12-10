@@ -754,7 +754,7 @@ mod tests {
 
         #[test]
         fn test_check_stack_integrity_missing_parent() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/child", oid);
             // Parent "feature/parent" doesn't exist in git or stack
 
@@ -777,7 +777,7 @@ mod tests {
 
         #[test]
         fn test_check_stack_integrity_valid_stack() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid)
@@ -796,7 +796,7 @@ mod tests {
 
         #[test]
         fn test_check_sync_state_clean() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid);
@@ -868,7 +868,7 @@ mod tests {
 
         #[test]
         fn test_check_stack_integrity_parent_in_stack_not_git() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/child", oid);
             // Parent exists in stack but not in git
 

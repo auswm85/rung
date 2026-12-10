@@ -100,7 +100,12 @@ impl<'a> SplitService<'a> {
         let commit = self.repo.find_commit(oid)?;
         let sha = oid.to_string();
         let short_sha = sha[..8.min(sha.len())].to_string();
-        let summary = commit.summary().unwrap_or("(no message)").to_string();
+        let summary = commit
+            .summary()
+            .ok()
+            .flatten()
+            .unwrap_or("(no message)")
+            .to_string();
 
         Ok(CommitInfo {
             oid: sha,

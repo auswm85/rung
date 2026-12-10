@@ -224,7 +224,7 @@ mod tests {
         }
 
         fn create_fixup_commit(&self, _target: Oid) -> rung_git::Result<Oid> {
-            Ok(Oid::zero())
+            Ok(Oid::ZERO_SHA1)
         }
     }
 

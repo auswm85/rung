@@ -930,7 +930,7 @@ mod tests {
 
         #[test]
         fn test_merge_service_creation() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -942,7 +942,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_validate_mergeable_success() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -957,7 +957,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_validate_mergeable_not_mergeable() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new().with_unmergeable_pr();
 
@@ -972,7 +972,7 @@ mod tests {
         #[tokio::test]
         #[ignore = "slow test - retries 5 times with 1s delay"]
         async fn test_validate_mergeable_unknown_status_retries() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new().with_unknown_mergeable();
 
@@ -987,7 +987,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_merge_pr_success() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -999,7 +999,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_merge_pr_failure() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new().with_merge_failure();
 
@@ -1011,7 +1011,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_delete_remote_branch_success() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -1023,7 +1023,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_delete_remote_branch_failure() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new().with_delete_failure();
 
@@ -1036,7 +1036,7 @@ mod tests {
         #[test]
         #[allow(clippy::expect_used)]
         fn test_update_stack_after_merge() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -1074,7 +1074,7 @@ mod tests {
 
         #[test]
         fn test_update_stack_after_merge_no_children() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -1095,7 +1095,7 @@ mod tests {
         #[tokio::test]
         #[allow(clippy::expect_used)]
         async fn test_shift_child_pr_bases() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/parent", oid)
@@ -1128,7 +1128,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_rollback_pr_bases() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -1146,7 +1146,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_rollback_pr_bases_with_failures() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new().with_update_pr_failure();
 
@@ -1167,7 +1167,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_rollback_pr_bases_empty() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let github = MockGitHubClient::new();
 
@@ -1181,7 +1181,7 @@ mod tests {
         #[tokio::test]
         #[allow(clippy::expect_used)]
         async fn test_rebase_descendants_success() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/parent", oid)
@@ -1228,7 +1228,7 @@ mod tests {
         #[tokio::test]
         #[allow(clippy::expect_used)]
         async fn test_rebase_descendants_push_failure() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/parent", oid)
@@ -1272,7 +1272,7 @@ mod tests {
         #[tokio::test]
         #[allow(clippy::expect_used)]
         async fn test_rebase_descendants_rebase_failure() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/parent", oid)
@@ -1322,7 +1322,7 @@ mod tests {
         #[tokio::test]
         #[allow(clippy::expect_used)]
         async fn test_rebase_descendants_skips_failed_ancestor() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/parent", oid)
@@ -1383,7 +1383,7 @@ mod tests {
         #[tokio::test]
         #[allow(clippy::expect_used)]
         async fn test_rebase_descendants_grandchild_pr_update() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/parent", oid)

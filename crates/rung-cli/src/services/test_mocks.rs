@@ -121,7 +121,7 @@ impl GitOps for MockGitOps {
     }
 
     fn create_branch(&self, name: &str) -> GitResult<Oid> {
-        let oid = Oid::zero();
+        let oid = Oid::ZERO_SHA1;
         self.branches.borrow_mut().insert(name.to_string(), oid);
         self.branch_exists_map
             .borrow_mut()
@@ -195,11 +195,11 @@ impl GitOps for MockGitOps {
     }
 
     fn create_commit(&self, _message: &str) -> GitResult<Oid> {
-        Ok(Oid::zero())
+        Ok(Oid::ZERO_SHA1)
     }
 
     fn amend_commit(&self, _new_message: Option<&str>) -> GitResult<Oid> {
-        Ok(Oid::zero())
+        Ok(Oid::ZERO_SHA1)
     }
 
     fn rebase_onto(&self, _target: Oid) -> GitResult<()> {

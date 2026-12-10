@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn test_adopt_service_branch_exists() {
-        let mock_repo = MockGitOps::new().with_branch("existing-branch", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("existing-branch", Oid::ZERO_SHA1);
         let service = AdoptService::new(&mock_repo);
 
         assert!(service.branch_exists("existing-branch"));
@@ -216,7 +216,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn test_adopt_service_validate_parent_base_branch() {
         let mock_state = MockStateStore::new();
-        let mock_repo = MockGitOps::new().with_branch("main", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("main", Oid::ZERO_SHA1);
         let service = AdoptService::new(&mock_repo);
 
         // Base branch should be valid
@@ -231,7 +231,7 @@ mod tests {
         stack.add_branch(branch);
         let mock_state = MockStateStore::new().with_stack(stack);
 
-        let mock_repo = MockGitOps::new().with_branch("feature/parent", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("feature/parent", Oid::ZERO_SHA1);
         let service = AdoptService::new(&mock_repo);
 
         // Stack branch should be valid parent
@@ -246,7 +246,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn test_adopt_service_validate_parent_not_in_stack() {
         let mock_state = MockStateStore::new();
-        let mock_repo = MockGitOps::new().with_branch("other-branch", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("other-branch", Oid::ZERO_SHA1);
         let service = AdoptService::new(&mock_repo);
 
         // Branch exists but not in stack - should fail
@@ -272,8 +272,8 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn test_adopt_branch_success() {
         let mock_repo = MockGitOps::new()
-            .with_branch("main", Oid::zero())
-            .with_branch("feature/existing", Oid::zero());
+            .with_branch("main", Oid::ZERO_SHA1)
+            .with_branch("feature/existing", Oid::ZERO_SHA1);
         let mock_state = MockStateStore::new();
 
         let service = AdoptService::new(&mock_repo);
@@ -296,7 +296,7 @@ mod tests {
         stack.add_branch(branch);
         let mock_state = MockStateStore::new().with_stack(stack);
 
-        let mock_repo = MockGitOps::new().with_branch("feature/existing", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("feature/existing", Oid::ZERO_SHA1);
         let service = AdoptService::new(&mock_repo);
         let branch_name = BranchName::new("feature/existing").unwrap();
 
@@ -319,8 +319,8 @@ mod tests {
         let mock_state = MockStateStore::new().with_stack(stack);
 
         let mock_repo = MockGitOps::new()
-            .with_branch("feature/parent", Oid::zero())
-            .with_branch("feature/child", Oid::zero());
+            .with_branch("feature/parent", Oid::ZERO_SHA1)
+            .with_branch("feature/child", Oid::ZERO_SHA1);
         let service = AdoptService::new(&mock_repo);
         let branch_name = BranchName::new("feature/child").unwrap();
 

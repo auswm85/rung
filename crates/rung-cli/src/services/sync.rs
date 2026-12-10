@@ -781,7 +781,7 @@ mod tests {
 
         #[test]
         fn test_push_stack_branches_with_branches() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("feature/a", oid)
                 .with_branch("feature/b", oid);
@@ -802,7 +802,7 @@ mod tests {
 
         #[test]
         fn test_push_stack_branches_with_push_failure() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("feature/a", oid)
                 .with_branch("feature/b", oid)
@@ -825,7 +825,7 @@ mod tests {
 
         #[test]
         fn test_push_stack_branches_skips_nonexistent() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/a", oid);
             // Note: feature/b is NOT in git but IS in stack
 
@@ -1107,7 +1107,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_detect_and_reconcile_with_open_prs() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/a", oid);
             let client = ConfigurableMockGitHubClient::new().with_pr_base(10, "main");
 
@@ -1130,7 +1130,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_detect_and_reconcile_detects_merged_pr() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/a", oid);
             let client = ConfigurableMockGitHubClient::new()
                 .with_merged_pr(10)
@@ -1155,7 +1155,7 @@ mod tests {
 
         #[tokio::test]
         async fn test_detect_ghost_parent() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/a", oid);
             // PR base is "old-parent" but stack says it should be "main"
             let client = ConfigurableMockGitHubClient::new().with_pr_base(10, "old-parent");
