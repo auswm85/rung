@@ -11,6 +11,7 @@ pub mod fold;
 pub mod log;
 pub mod merge;
 pub mod restack;
+pub mod skill;
 pub mod split;
 pub mod status;
 pub mod submit;

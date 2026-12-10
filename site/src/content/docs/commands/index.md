@@ -39,6 +39,7 @@ These options work with most commands:
 | [`doctor`](/commands/doctor/)           | `doc`  | Diagnose stack and repo issues        |
 | [`update`](/commands/update/)           | `up`   | Update rung to the latest version     |
 | [`completions`](/commands/completions/) | `comp` | Generate shell completions            |
+| [`skill`](/commands/skill/)             |        | Install the rung skill for agents     |
 
 ## Quick Reference
 

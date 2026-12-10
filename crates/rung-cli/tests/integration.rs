@@ -2465,3 +2465,102 @@ fn test_prv_at_root() {
         .success()
         .stdout(predicate::str::contains("no parent"));
 }
+
+// ============================================================================
+// Skill command tests
+// ============================================================================
+
+/// `rung skill` with a fake home and no agent config overrides.
+fn rung_skill(home: &TempDir) -> Command {
+    let mut cmd = rung();
+    cmd.arg("skill")
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("XDG_CONFIG_HOME");
+    cmd
+}
+
+#[test]
+fn test_skill_show_prints_skill() {
+    let home = TempDir::new().unwrap();
+    rung_skill(&home)
+        .arg("show")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("---\nname: rung\n"))
+        .stdout(predicate::str::contains("references/commands.md"));
+}
+
+#[test]
+fn test_skill_install_for_agent_user_level() {
+    let home = TempDir::new().unwrap();
+    rung_skill(&home)
+        .args(["install", "--agent", "claude"])
+        .assert()
+        .success();
+
+    let skill = home.path().join(".claude/skills/rung");
+    assert!(skill.join("SKILL.md").is_file());
+    assert!(skill.join("references/commands.md").is_file());
+}
+
+#[test]
+fn test_skill_install_project_level() {
+    let repo = setup_git_repo();
+    let home = TempDir::new().unwrap();
+    rung_skill(&home)
+        .args(["install", "--agent", "opencode", "--project"])
+        .current_dir(&repo)
+        .assert()
+        .success();
+
+    assert!(repo.path().join(".opencode/skills/rung/SKILL.md").is_file());
+}
+
+#[test]
+fn test_skill_install_project_outside_repo_fails() {
+    let dir = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    rung_skill(&home)
+        .args(["install", "--agent", "claude", "--project"])
+        .current_dir(&dir)
+        .env("GIT_CEILING_DIRECTORIES", dir.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not inside a git repository"));
+}
+
+#[test]
+fn test_skill_install_path_and_uninstall_json() {
+    let home = TempDir::new().unwrap();
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().to_str().unwrap();
+
+    let output = rung_skill(&home)
+        .args(["install", "--path", target, "--json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(json["files"].as_array().map(Vec::len), Some(2));
+    assert!(dir.path().join("rung/SKILL.md").is_file());
+
+    rung_skill(&home)
+        .args(["uninstall", "--path", target])
+        .assert()
+        .success();
+    assert!(!dir.path().join("rung").exists());
+}
+
+#[test]
+fn test_skill_install_requires_destination() {
+    let home = TempDir::new().unwrap();
+    rung_skill(&home).arg("install").assert().failure();
+    rung_skill(&home)
+        .args(["install", "--project", "--path", "x"])
+        .assert()
+        .failure();
+}

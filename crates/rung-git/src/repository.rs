@@ -740,6 +740,7 @@ impl Repository {
 
         let output = std::process::Command::new("git")
             .args(["rebase", "--continue"])
+            .env("GIT_EDITOR", "true")
             .current_dir(workdir)
             .output()
             .map_err(|e| Error::RebaseFailed(e.to_string()))?;
@@ -1727,6 +1728,42 @@ mod tests {
                 .unwrap(),
             main_tip
         );
+    }
+
+    #[test]
+    fn test_rebase_continue_keeps_message_without_editor() {
+        let (temp, repo) = init_test_repo();
+        let main = repo.current_branch().unwrap();
+        // An editor that always fails: continuing must not invoke it.
+        repo.inner
+            .config()
+            .unwrap()
+            .set_str("core.editor", "false")
+            .unwrap();
+
+        repo.create_branch("feature").unwrap();
+        repo.checkout("feature").unwrap();
+        create_commit_with_file(&temp, &repo, "shared.txt", "feature", "feature work");
+
+        force_checkout(&repo, &main);
+        let main_tip = create_commit_with_file(&temp, &repo, "shared.txt", "main", "main work");
+
+        force_checkout(&repo, "feature");
+        assert!(repo.rebase_onto(main_tip).is_err());
+        assert!(repo.is_rebasing());
+
+        fs::write(temp.path().join("shared.txt"), "resolved").unwrap();
+        let mut index = repo.inner.index().unwrap();
+        index.add_path(Path::new("shared.txt")).unwrap();
+        index.write().unwrap();
+
+        repo.rebase_continue().unwrap();
+        assert!(!repo.is_rebasing());
+        let tip = repo
+            .inner
+            .find_commit(repo.branch_commit("feature").unwrap())
+            .unwrap();
+        assert_eq!(tip.summary().unwrap(), Some("feature work"));
     }
 
     #[test]

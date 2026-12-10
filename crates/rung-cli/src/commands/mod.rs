@@ -14,6 +14,7 @@ pub mod merge;
 pub mod mv;
 pub mod navigate;
 pub mod restack;
+pub mod skill;
 pub mod split;
 pub mod status;
 pub mod submit;
@@ -33,7 +34,8 @@ mod utils;
 pub struct Cli {
     /// Output as JSON (for tooling integration).
     ///
-    /// Supported by: status, doctor, sync, submit, merge, log
+    /// Supported by: status, doctor, sync, submit, merge, log, restack, fold,
+    /// skill install, skill uninstall
     #[arg(long, global = true)]
     pub json: bool,
 
@@ -342,5 +344,14 @@ pub enum Commands {
         /// Abort the current fold and restore from backup.
         #[arg(long, conflicts_with = "dry_run")]
         abort: bool,
+    },
+
+    /// Install the rung skill for coding agents.
+    ///
+    /// The skill teaches coding agents (Claude Code, Codex, opencode) to use
+    /// rung's workflow and to run its commands without interactive prompts.
+    Skill {
+        #[command(subcommand)]
+        command: skill::SkillCommand,
     },
 }
