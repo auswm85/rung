@@ -1,9 +1,31 @@
+import { execSync } from "node:child_process";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+
+function latestRelease() {
+  try {
+    return execSync(
+      'git describe --tags --abbrev=0 --match "v[0-9]*" --exclude "*-*"',
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    )
+      .trim()
+      .replace(/^v/, "");
+  } catch {
+    if (process.env.CI) {
+      throw new Error("No release tag found: check out with full history");
+    }
+    return null;
+  }
+}
 
 // https://astro.build/config
 export default defineConfig({
   site: "https://rungstack.com",
+  vite: {
+    define: {
+      __LATEST_RELEASE__: JSON.stringify(latestRelease()),
+    },
+  },
   integrations: [
     starlight({
       title: "rung",
