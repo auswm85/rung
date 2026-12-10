@@ -60,6 +60,7 @@ export default defineConfig({
             { label: "doctor", slug: "commands/doctor" },
             { label: "update", slug: "commands/update" },
             { label: "completions", slug: "commands/completions" },
+            { label: "skill", slug: "commands/skill" },
           ],
         },
         {

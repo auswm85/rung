@@ -98,7 +98,7 @@ rung status
 
 ### Global Options
 
-- `--json` - Output as JSON (for tooling integration). Supported by: `status`, `doctor`, `sync`, `submit`, `merge`, `log`
+- `--json` - Output as JSON (for tooling integration). Supported by: `status`, `doctor`, `sync`, `submit`, `merge`, `log`, `restack`, `fold`, `skill install`, `skill uninstall`
 - `-q, --quiet` - Suppress informational output. Only errors and essential results (like PR URLs) are printed. Exit code 0 indicates success. Cannot be used with `--json`.
 
 ### `rung init`
@@ -390,6 +390,22 @@ rung doctor
 ```
 
 Issues are reported with severity (error/warning) and actionable suggestions.
+
+### `rung skill`
+
+*Available in rung 1.1.0 and later.*
+
+Install a skill that teaches coding agents (Claude Code, Codex, opencode) to use rung's workflow and to run its commands without interactive prompts. The skill is embedded in the binary, so it matches your installed rung version.
+
+```bash
+rung skill install --agent claude             # User-level, every repository
+rung skill install --agent opencode --project # Into this repository, for your team
+rung skill install --path ~/.my-agent/skills  # Any other agent's skills directory
+rung skill show                               # Print the skill to stdout
+rung skill uninstall --agent claude
+```
+
+After `rung update`, repeat your original install command (same `--agent`, `--project`, or `--path`) to refresh the installed copy. Reinstalling replaces the whole `rung/` skill directory, so keep any files of your own somewhere else.
 
 ## Typical Workflow
 

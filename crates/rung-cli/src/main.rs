@@ -126,6 +126,7 @@ fn main() {
             };
             commands::fold::run(&opts)
         }
+        Commands::Skill { command } => commands::skill::run(&command, json),
     };
 
     if let Err(e) = result {
