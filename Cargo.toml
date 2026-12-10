@@ -30,10 +30,10 @@ tokio = { version = "1", features = ["full"] }
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.8"
+toml = "1"
 
 # HTTP client (rustls for cross-platform builds)
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
 
 # URL-encoding for GitLab project paths (group/subgroup/project -> group%2F...)
 percent-encoding = "2"
