@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn test_create_service_branch_exists() {
-        let mock_repo = MockGitOps::new().with_branch("existing-branch", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("existing-branch", Oid::ZERO_SHA1);
         let service = CreateService::new(&mock_repo);
 
         assert!(service.branch_exists("existing-branch"));
@@ -219,7 +219,7 @@ mod tests {
     fn test_create_branch_success() {
         let mock_repo = MockGitOps::new()
             .with_current_branch("main")
-            .with_branch("main", Oid::zero());
+            .with_branch("main", Oid::ZERO_SHA1);
         let mock_state = MockStateStore::new();
 
         let service = CreateService::new(&mock_repo);
@@ -241,7 +241,7 @@ mod tests {
     fn test_create_branch_with_commit_when_staged() {
         let mock_repo = MockGitOps::new()
             .with_current_branch("main")
-            .with_branch("main", Oid::zero())
+            .with_branch("main", Oid::ZERO_SHA1)
             .with_staged_changes(true);
         let mock_state = MockStateStore::new();
 
@@ -264,7 +264,7 @@ mod tests {
         // When repo is clean and no staged changes, no commit is created
         let mock_repo = MockGitOps::new()
             .with_current_branch("main")
-            .with_branch("main", Oid::zero())
+            .with_branch("main", Oid::ZERO_SHA1)
             .with_clean(true)
             .with_staged_changes(false);
         let mock_state = MockStateStore::new();
@@ -288,7 +288,7 @@ mod tests {
         // When repo is dirty but nothing staged, stage_all is called
         let mock_repo = MockGitOps::new()
             .with_current_branch("main")
-            .with_branch("main", Oid::zero())
+            .with_branch("main", Oid::ZERO_SHA1)
             .with_clean(false)
             .with_staged_changes(false);
         let mock_state = MockStateStore::new();

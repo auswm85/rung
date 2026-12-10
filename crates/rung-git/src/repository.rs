@@ -125,7 +125,7 @@ impl Repository {
 
         head.shorthand()
             .map(String::from)
-            .ok_or(Error::DetachedHead)
+            .map_err(|_| Error::DetachedHead)
     }
 
     /// Get the commit SHA for a branch.
@@ -172,7 +172,7 @@ impl Repository {
     fn branch_upstream_ref(&self, branch_name: &str) -> Option<String> {
         let refname = format!("refs/heads/{branch_name}");
         let upstream_buf = self.inner.branch_upstream_name(&refname).ok()?;
-        upstream_buf.as_str().map(String::from)
+        upstream_buf.as_str().ok().map(String::from)
     }
 
     /// Create a new branch at the current HEAD.
@@ -420,10 +420,7 @@ impl Repository {
     pub fn branch_commit_message(&self, branch_name: &str) -> Result<String> {
         let oid = self.branch_commit(branch_name)?;
         let commit = self.inner.find_commit(oid)?;
-        commit
-            .message()
-            .map(String::from)
-            .ok_or_else(|| Error::Git2(git2::Error::from_str("commit has no message")))
+        commit.message().map(String::from).map_err(Error::Git2)
     }
 
     /// Get the merge base between two commits.
@@ -578,7 +575,7 @@ impl Repository {
         let conflicts: Vec<String> = statuses
             .iter()
             .filter(|s| s.status().is_conflicted())
-            .filter_map(|s| s.path().map(String::from))
+            .filter_map(|s| s.path().ok().map(String::from))
             .collect();
         Ok(conflicts)
     }
@@ -690,7 +687,12 @@ impl Repository {
                     conflicting_files.push("<conflict detected>".to_string());
                 }
 
-                let summary = commit.summary().unwrap_or("").to_string();
+                let summary = commit
+                    .summary()
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+                    .to_string();
 
                 predictions.push(ConflictPrediction {
                     commit: *commit_oid,
@@ -830,7 +832,7 @@ impl Repository {
         remote
             .url()
             .map(String::from)
-            .ok_or_else(|| Error::RemoteNotFound("origin".into()))
+            .map_err(|_| Error::RemoteNotFound("origin".into()))
     }
 
     /// Detect the default branch from the remote's HEAD.
@@ -844,7 +846,7 @@ impl Repository {
 
         // Resolve the symbolic reference to get the actual branch
         let resolved = reference.resolve().ok()?;
-        let name = resolved.name()?;
+        let name = resolved.name().ok()?;
 
         // Extract branch name from "refs/remotes/origin/main" -> "main"
         name.strip_prefix("refs/remotes/origin/").map(String::from)
@@ -1889,7 +1891,7 @@ mod tests {
 
         // Mutating delegations.
         let new_oid = g.create_branch("via-trait").unwrap();
-        assert_ne!(new_oid, Oid::zero());
+        assert_ne!(new_oid, Oid::ZERO_SHA1);
         g.checkout("via-trait").unwrap();
         assert_eq!(g.current_branch().unwrap(), "via-trait");
         g.reset_branch("via-trait", tip).unwrap();

@@ -191,8 +191,8 @@ mod tests {
     fn test_status_service_compute_status_with_branches() {
         let mock_repo = MockGitOps::new()
             .with_current_branch("feature/test")
-            .with_branch("main", Oid::zero())
-            .with_branch("feature/test", Oid::zero());
+            .with_branch("main", Oid::ZERO_SHA1)
+            .with_branch("feature/test", Oid::ZERO_SHA1);
 
         let mut stack = Stack::default();
         let branch = StackBranch::new(BranchName::new("feature/test").unwrap(), None);
@@ -210,7 +210,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn test_status_service_compute_branch_state_root_synced() {
-        let mock_repo = MockGitOps::new().with_branch("feature/root", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("feature/root", Oid::ZERO_SHA1);
 
         let stack = Stack::default();
         let service = StatusService::new(&mock_repo, &stack);
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn test_status_service_compute_branch_state_parent_missing() {
-        let mock_repo = MockGitOps::new().with_branch("feature/child", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("feature/child", Oid::ZERO_SHA1);
         // Note: parent branch doesn't exist
 
         let stack = Stack::default();
@@ -241,7 +241,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn test_status_service_compute_branch_state_branch_missing() {
-        let mock_repo = MockGitOps::new().with_branch("main", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("main", Oid::ZERO_SHA1);
         // Note: the branch itself doesn't exist, only parent
 
         let stack = Stack::default();
@@ -259,7 +259,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn test_status_service_compute_branch_state_synced_with_parent() {
         // When merge base equals parent commit, branch is synced
-        let oid = Oid::zero();
+        let oid = Oid::ZERO_SHA1;
         let mock_repo = MockGitOps::new()
             .with_branch("main", oid)
             .with_branch("feature/child", oid);
@@ -280,9 +280,9 @@ mod tests {
     fn test_status_service_multiple_branches() {
         let mock_repo = MockGitOps::new()
             .with_current_branch("feature/b")
-            .with_branch("main", Oid::zero())
-            .with_branch("feature/a", Oid::zero())
-            .with_branch("feature/b", Oid::zero());
+            .with_branch("main", Oid::ZERO_SHA1)
+            .with_branch("feature/a", Oid::ZERO_SHA1)
+            .with_branch("feature/b", Oid::ZERO_SHA1);
 
         let mut stack = Stack::default();
         let branch_a = StackBranch::new(BranchName::new("feature/a").unwrap(), None);
@@ -424,7 +424,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn test_status_service_compute_branch_state_parent_in_stack_but_deleted() {
         // Test the edge case where parent is in the stack but deleted from git
-        let mock_repo = MockGitOps::new().with_branch("feature/child", Oid::zero());
+        let mock_repo = MockGitOps::new().with_branch("feature/child", Oid::ZERO_SHA1);
         // Note: parent "feature/parent" does NOT exist in git
 
         let mut stack = Stack::default();

@@ -724,7 +724,7 @@ mod tests {
 
         #[test]
         fn test_create_plan_branch_not_in_stack() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("main", oid);
             let state = MockStateStore::new();
 
@@ -742,7 +742,7 @@ mod tests {
 
         #[test]
         fn test_create_plan_new_parent_not_exists() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new().with_branch("feature/a", oid);
 
             let mut stack = Stack::default();
@@ -764,7 +764,7 @@ mod tests {
 
         #[test]
         fn test_create_plan_noop_same_parent() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid);
@@ -788,7 +788,7 @@ mod tests {
 
         #[test]
         fn test_create_plan_needs_rebase() {
-            let oid1 = Oid::zero();
+            let oid1 = Oid::ZERO_SHA1;
             // Different commit to simulate divergence
             let oid2 = Oid::from_str("1234567890123456789012345678901234567890").unwrap();
             let git = MockGitOps::new()
@@ -817,7 +817,7 @@ mod tests {
 
         #[test]
         fn test_create_plan_with_children() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("develop", oid)
@@ -852,7 +852,7 @@ mod tests {
 
         #[test]
         fn test_execute_no_rebase_needed() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid);
@@ -950,7 +950,7 @@ mod tests {
 
         #[test]
         fn test_create_plan_cycle_detection() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("feature/a", oid)
                 .with_branch("feature/b", oid);
@@ -981,7 +981,7 @@ mod tests {
 
         #[test]
         fn test_execute_restack_loop_completes_immediately() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("develop", oid)
@@ -1018,7 +1018,7 @@ mod tests {
 
         #[test]
         fn test_execute_restack_loop_with_conflict() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("develop", oid)
@@ -1063,7 +1063,7 @@ mod tests {
 
         #[test]
         fn test_abort_with_restack_in_progress() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("feature/a", oid)
@@ -1097,8 +1097,8 @@ mod tests {
         #[test]
         fn test_continue_with_stale_state() {
             let git = MockGitOps::new()
-                .with_branch("main", Oid::zero())
-                .with_branch("feature/a", Oid::zero());
+                .with_branch("main", Oid::ZERO_SHA1)
+                .with_branch("feature/a", Oid::ZERO_SHA1);
             // Note: is_rebasing is false but restack_in_progress is true
 
             // Create a restack state with a non-empty current_branch
@@ -1165,7 +1165,7 @@ mod tests {
 
         #[test]
         fn test_execute_needs_rebase_creates_backup() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("develop", oid)
@@ -1196,7 +1196,7 @@ mod tests {
 
         #[test]
         fn test_execute_with_diverged_branches() {
-            let oid = Oid::zero();
+            let oid = Oid::ZERO_SHA1;
             let git = MockGitOps::new()
                 .with_branch("main", oid)
                 .with_branch("develop", oid)
