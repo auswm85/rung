@@ -15,7 +15,7 @@ be combined.
 
 | Command | Purpose | Agent-relevant flags |
 |---|---|---|
-| `rung create [name]` | Create a branch on top of the current branch. | `-m`/`--message <msg>` commits the staged changes, or stages everything when nothing is staged; the name is derived from the message when omitted. `--dry-run` |
+| `rung create [name]` | Create a branch on top of the current branch. | `-m`/`--message <msg>` commits the staged changes, or stages everything when nothing is staged (but commits nothing when the only changes are untracked files); the name is derived from the message when omitted. `--dry-run` |
 | `rung nxt` | Check out the child branch. | |
 | `rung prv` | Check out the parent branch. | |
 | `rung absorb` | Turn staged changes into fixup commits aimed at the commits that last touched those lines. | `--dry-run`, `--base <branch>` |
@@ -42,8 +42,8 @@ rebase does not reach.
 
 | Command | Purpose | Agent-relevant flags |
 |---|---|---|
-| `rung submit` | Push every stack branch and create or update PRs/MRs. | `-m`/`--message <msg>` or `--amend` for uncommitted changes, `--draft`, `-t`/`--title <title>`, `--dry-run`, `--force` (lease-protected force push), `--json` |
-| `rung sync` | Detect merged PRs, rebase the stack, retarget PR bases, push. | `--check` (predict conflicts only), `--continue`, `--abort`, `--no-push`, `-b`/`--base <branch>`, `--dry-run`, `--json` |
+| `rung submit` | Push every stack branch and create or update PRs/MRs. | `-m`/`--message <msg>` or `--amend` for uncommitted changes (both run `git add -A`, untracked files included, unless the only changes are untracked files), `--draft`, `-t`/`--title <title>`, `--dry-run`, `--force` (lease-protected force push), `--json` |
+| `rung sync` | Detect merged PRs, rebase the stack, retarget PR bases, push. Exits 0 even when paused on a conflict; check `status` in `--json` output. | `--check` (predict conflicts only), `--continue`, `--abort`, `--no-push`, `-b`/`--base <branch>`, `--dry-run`, `--json` |
 | `rung merge` | Merge the current branch's PR/MR, check out and pull the parent, delete the branch locally and on the remote. | `-m`/`--method squash\|merge\|rebase` (default squash), `--no-delete` (keep the remote branch), `--json` |
 | `rung undo` | Restore all branches to their state before the last sync. | |
 
@@ -91,8 +91,10 @@ stack is synced, so first confirm no branch in `rung status --json` has a
   `rung doctor --json`.
 - `remote_divergence.status`: `in_sync`, `ahead`, `behind`, `diverged`, or
   `no_remote`, compared with the pushed branch. Omitted if it cannot be computed.
-- `status` does not report a paused sync. That shows as a non-zero exit from
-  `rung sync`, or as "Sync operation in progress" in `rung doctor --json`.
+- `status` does not report a paused sync. The `rung sync --json` run that pauses
+  prints `"status": "conflict"`; after that, `rung doctor --json` reports "Sync
+  operation in progress" (running `rung sync` again fails with "Sync already in
+  progress").
 - `pr` is `null` until `rung submit` has opened one; `is_current` appears only on
   the checked-out branch.
 - `current` is the checked-out branch, which may not be in the stack.
