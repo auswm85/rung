@@ -25,8 +25,10 @@ for branch and PR operations.
 3. **Don't rewrite stack branches by hand.** No `git rebase`, `git reset --hard`, or
    force-push on branches in the stack. Use `rung sync`, `rung restack`, or `rung undo`.
    The one exception is the absorb recipe in the command reference.
-4. **Check exit codes.** Non-zero means the command failed or paused; read stderr
-   before running anything else.
+4. **Check results.** A non-zero exit means the command failed or paused; read
+   stderr before running anything else. `rung sync` is the exception: it exits 0
+   even when it pauses on a conflict, so run it with `--json` and check `status`
+   (see Conflicts).
 5. When state looks wrong, run `rung doctor --json` before trying to fix anything.
 
 ## Core workflow
@@ -36,13 +38,22 @@ rung status --json                        # where am I, what's in the stack
 rung create -m "feat: add user model"     # new branch on top of the current one, with a commit
 # ...edit files...
 rung submit -m "feat: validate email"     # commit pending changes, push all stack branches, create/update PRs
-rung sync                                 # after a parent moved or a PR merged: rebase the stack and push
+rung sync --json                          # after a parent moved or a PR merged: rebase the stack and push
 rung merge                                # merge the current branch's PR, delete it, check out the parent
 ```
 
 - `rung create <name>` creates a branch without committing. `rung create -m "<msg>"`
-  derives the branch name from the message and commits: only the staged changes if
-  anything is staged, otherwise every change in the working tree.
+  derives the branch name from the message and commits:
+  - if anything is staged, only the staged changes;
+  - otherwise, if a tracked file changed, every change, new files included;
+  - if the only changes are untracked new files, nothing (the branch has no commit).
+
+  To control what goes in, `git add` exactly those files first.
+- `rung submit -m "<msg>"` and `rung submit --amend` run `git add -A` whenever
+  anything is staged or a tracked file changed, so they also commit unrelated
+  untracked files; with only untracked files they commit nothing. To commit
+  selected files, `git add <files> && git commit -m "<msg>"` first, then run plain
+  `rung submit`.
 - `rung submit --draft` opens PRs as drafts. `rung submit --dry-run` previews.
 - `rung submit --amend` rewrites the last commit. If that commit was already
   pushed, the push is rejected; see the command reference for `--force`.
@@ -62,14 +73,22 @@ rung merge                                # merge the current branch's PR, delet
 
 ## Conflicts
 
-`rung sync` exits with code 1 when a rebase hits a conflict and pauses with the
-conflicting branch checked out.
+When a rebase hits a conflict, `rung sync` pauses with the conflicting branch
+checked out, but still exits 0. With `--json` it prints `"status": "conflict"`
+plus `conflict_branch` and `conflict_files`; other values are `complete`,
+`already_synced`, and `aborted`.
 
 1. `git status` to list unmerged files; edit them and remove all conflict markers.
 2. `git add <files>`
-3. `rung sync --continue` (repeat if another branch conflicts).
+3. `rung sync --continue --json`. If `status` is `conflict` again with
+   `conflict_files`, the next branch conflicted: repeat from step 1. If it is
+   `conflict` with no `conflict_files`, the rebase failed for another reason:
+   stop, read stderr and `git status`, and tell the user.
 4. To give up instead: `rung sync --abort`. After a completed sync, `rung undo`
    restores every branch to its pre-sync state.
+
+Running `rung sync` again while it is paused fails with "Sync already in
+progress"; to check for a paused sync later, use `rung doctor --json`.
 
 Predict conflicts without changing anything: `rung sync --check`.
 `rung restack` pauses the same way; finish it with `rung restack --continue` or
