@@ -554,12 +554,12 @@ fn test_sync_conflict_and_continue() {
         .output()
         .unwrap();
 
-    // Try to sync (should pause on conflict)
+    // Try to sync (should pause on conflict and exit non-zero, #264)
     rung()
         .args(["sync", "--base", "main"])
         .current_dir(&temp)
         .assert()
-        .success()
+        .failure()
         .stdout(predicate::str::contains("Conflict").or(predicate::str::contains("Paused")));
 
     // Resolve conflict manually
@@ -577,6 +577,69 @@ fn test_sync_conflict_and_continue() {
         .assert()
         .success()
         .stdout(predicate::str::contains("Synced"));
+}
+
+#[test]
+fn test_sync_continue_second_conflict_exits_non_zero() {
+    // A second conflict hit while resuming with --continue must also exit 1 (#264).
+    let temp = setup_git_repo();
+    let file = temp.path().join("test.txt");
+    let git = |args: &[&str]| {
+        StdCommand::new("git")
+            .args(args)
+            .current_dir(&temp)
+            .output()
+            .unwrap();
+    };
+    let commit_file = |content: &str, msg: &str| {
+        fs::write(&file, content).unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", msg]);
+    };
+
+    rung().arg("init").current_dir(&temp).assert().success();
+    commit_file("base\n", "base");
+
+    // Stack: main -> feature-1 -> feature-2, each changing the same line.
+    rung()
+        .args(["create", "feature-1"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    commit_file("feature-1\n", "feature-1");
+    rung()
+        .args(["create", "feature-2"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    commit_file("feature-2\n", "feature-2");
+
+    git(&["checkout", "main"]);
+    commit_file("main\n", "main");
+
+    // First pause: feature-1 conflicts with main.
+    rung()
+        .args(["sync", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .code(1);
+
+    // Resolve feature-1, then continue: feature-2 conflicts in turn.
+    fs::write(&file, "resolved-1\n").unwrap();
+    git(&["add", "."]);
+    rung()
+        .args(["sync", "--continue"])
+        .current_dir(&temp)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("Conflict in branch 'feature-2'"));
+
+    // Clean up the paused sync.
+    rung()
+        .args(["sync", "--abort"])
+        .current_dir(&temp)
+        .assert()
+        .success();
 }
 
 #[test]
@@ -633,12 +696,12 @@ fn test_sync_abort_restores_branches() {
         .output()
         .unwrap();
 
-    // Sync pauses on conflict
+    // Sync pauses on conflict and exits non-zero (#264)
     rung()
         .args(["sync", "--base", "main"])
         .current_dir(&temp)
         .assert()
-        .success();
+        .failure();
 
     // Abort sync
     rung()

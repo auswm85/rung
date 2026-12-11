@@ -710,7 +710,6 @@ fn push_stack_branches(repo: &Repository, state: &State, json: bool) -> Result<(
     Ok(())
 }
 
-#[allow(clippy::unnecessary_wraps)]
 fn handle_sync_result(result: SyncResult, json: bool, forge_auth_unavailable: bool) -> Result<()> {
     match result {
         SyncResult::AlreadySynced => {
@@ -752,23 +751,25 @@ fn handle_sync_result(result: SyncResult, json: bool, forge_auth_unavailable: bo
             backup_id,
         } => {
             if json {
-                return output_json(&SyncOutput {
+                output_json(&SyncOutput {
                     status: SyncStatus::Conflict,
                     branches_rebased: None,
                     backup_id: Some(backup_id),
-                    conflict_branch: Some(at_branch),
+                    conflict_branch: Some(at_branch.clone()),
                     conflict_files,
                     forge_auth_unavailable,
-                });
+                })?;
+            } else {
+                output::warn(&format!("Conflict in branch '{at_branch}'"));
+                output::info("Conflicting files:");
+                for file in &conflict_files {
+                    println!("  → {file}");
+                }
+                println!();
+                output::info("Resolve conflicts, then run: rung sync --continue");
+                output::info("Or abort with: rung sync --abort");
             }
-            output::warn(&format!("Conflict in branch '{at_branch}'"));
-            output::info("Conflicting files:");
-            for file in &conflict_files {
-                println!("  → {file}");
-            }
-            println!();
-            output::info("Resolve conflicts, then run: rung sync --continue");
-            output::info("Or abort with: rung sync --abort");
+            bail!("Rebase conflict in '{at_branch}' - resolve and run `rung sync --continue`");
         }
     }
     Ok(())
@@ -778,4 +779,27 @@ fn handle_sync_result(result: SyncResult, json: bool, forge_auth_unavailable: bo
 fn output_json(output: &SyncOutput) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(output)?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paused() -> SyncResult {
+        SyncResult::Paused {
+            at_branch: "b".to_string(),
+            conflict_files: vec!["a.txt".to_string()],
+            backup_id: "backup123".to_string(),
+        }
+    }
+
+    #[test]
+    fn paused_sync_is_an_error_in_text_mode() {
+        assert!(handle_sync_result(paused(), false, false).is_err());
+    }
+
+    #[test]
+    fn paused_sync_is_an_error_in_json_mode() {
+        assert!(handle_sync_result(paused(), true, false).is_err());
+    }
 }
