@@ -189,7 +189,7 @@ $ rung submit
 - Folded branches must be adjacent in the stack (form a parent-child chain)
 - The oldest branch in the chain becomes the target (receives all commits)
 - Commits are preserved in order from oldest to newest branch
-- Backup refs are stored in `.git/rung/backups/` for undo capability
+- Backup refs are stored in `.git/rung/refs/` for undo capability
 - Always commit or stash your changes before folding
 
 ## Limitations

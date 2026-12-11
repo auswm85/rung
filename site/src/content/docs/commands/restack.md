@@ -160,7 +160,7 @@ Use `--force` to proceed with diverged branches. This is safe because rung creat
 
 - Always commit or stash your changes before restacking
 - The stack topology is updated after all rebases complete successfully
-- Backup refs are stored in `.git/rung/backups/` for undo capability
+- Backup refs are stored in `.git/rung/refs/` for undo capability
 - Use `--include-children` when you want to preserve the relative structure of descendant branches
 - Use `--force` when you intentionally want to restack branches that have diverged from remote
 

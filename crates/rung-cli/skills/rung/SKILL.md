@@ -26,9 +26,7 @@ for branch and PR operations.
    force-push on branches in the stack. Use `rung sync`, `rung restack`, or `rung undo`.
    The one exception is the absorb recipe in the command reference.
 4. **Check results.** A non-zero exit means the command failed or paused; read
-   stderr before running anything else. `rung sync` is the exception: it exits 0
-   even when it pauses on a conflict, so run it with `--json` and check `status`
-   (see Conflicts).
+   stderr before running anything else.
 5. When state looks wrong, run `rung doctor --json` before trying to fix anything.
 
 ## Core workflow
@@ -74,7 +72,7 @@ rung merge                                # merge the current branch's PR, delet
 ## Conflicts
 
 When a rebase hits a conflict, `rung sync` pauses with the conflicting branch
-checked out, but still exits 0. With `--json` it prints `"status": "conflict"`
+checked out and exits 1. With `--json` it prints `"status": "conflict"`
 plus `conflict_branch` and `conflict_files`; other values are `complete`,
 `already_synced`, and `aborted`.
 

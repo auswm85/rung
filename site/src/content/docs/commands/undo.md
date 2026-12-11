@@ -20,7 +20,7 @@ rung undo
 
 When you run `rung undo`:
 
-1. Finds the most recent backup in `.git/rung/backups/`
+1. Finds the most recent backup in `.git/rung/refs/`
 2. Restores each branch to its backed-up commit
 3. Deletes the used backup
 
@@ -44,10 +44,10 @@ $ rung undo
 
 ## Backup Storage
 
-Rung stores backups in `.git/rung/backups/`:
+Rung stores backups in `.git/rung/refs/`:
 
 ```
-.git/rung/backups/
+.git/rung/refs/
 └── 1704067200/
     ├── feat-add-user-model      # Contains: abc1234...
     ├── feat-add-user-api        # Contains: def5678...
