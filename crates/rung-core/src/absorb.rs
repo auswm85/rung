@@ -151,8 +151,9 @@ where
         };
 
         // Query blame for the original lines (or adjacent line for insert-only hunks)
+        let blame_path = hunk.old_file_path.as_deref().unwrap_or(&hunk.file_path);
         let blame_result: Vec<BlameResult> =
-            match repo.blame_lines(&hunk.file_path, blame_start, blame_end) {
+            match repo.blame_lines(blame_path, blame_start, blame_end) {
                 Ok(results) => results,
                 Err(e) => {
                     unmapped.push(UnmappedHunk {
@@ -219,7 +220,8 @@ where
 /// This modifies the repository by creating new commits.
 ///
 /// # Errors
-/// Returns error if commit creation fails or if hunks target multiple commits.
+/// Returns error if commit creation fails, if some hunks could not be mapped,
+/// or if the hunks target multiple commits.
 /// Multiple targets are not supported because git commit consumes the entire
 /// staging area, making it impossible to create separate fixup commits for
 /// different targets without per-hunk staging (a future enhancement).
@@ -229,6 +231,12 @@ pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<Absor
             fixups_created: 0,
             targeted_commits: vec![],
         });
+    }
+
+    if !plan.unmapped.is_empty() {
+        return Err(crate::error::Error::Absorb(
+            "some staged hunks could not be mapped to target commits. Stage only the hunks you want to absorb.".into(),
+        ));
     }
 
     // Group actions by target commit
@@ -624,6 +632,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "new_file.rs".to_string(),
+            old_file_path: None,
             old_start: 0,
             old_lines: 0,
             new_start: 1,
@@ -653,6 +662,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -692,6 +702,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -735,6 +746,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -773,6 +785,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -811,6 +824,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -843,6 +857,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -878,6 +893,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10, // Line where insertion happens
             old_lines: 0,  // Insert-only: no lines deleted
             new_start: 10,
@@ -932,6 +948,7 @@ mod tests {
             actions: vec![AbsorbAction {
                 hunk: Hunk {
                     file_path: "src/lib.rs".to_string(),
+                    old_file_path: None,
                     old_start: 10,
                     old_lines: 5,
                     new_start: 10,
@@ -967,6 +984,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/lib.rs".to_string(),
+                        old_file_path: None,
                         old_start: 10,
                         old_lines: 5,
                         new_start: 10,
@@ -980,6 +998,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/main.rs".to_string(),
+                        old_file_path: None,
                         old_start: 20,
                         old_lines: 3,
                         new_start: 20,
@@ -1012,6 +1031,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/lib.rs".to_string(),
+                        old_file_path: None,
                         old_start: 10,
                         old_lines: 5,
                         new_start: 10,
@@ -1025,6 +1045,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/main.rs".to_string(),
+                        old_file_path: None,
                         old_start: 20,
                         old_lines: 3,
                         new_start: 20,
