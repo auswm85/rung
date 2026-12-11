@@ -843,6 +843,60 @@ fn test_absorb_dry_run_no_staged_changes() {
 }
 
 #[test]
+fn test_absorb_targets_the_commit_before_a_staged_edit() {
+    let temp = setup_git_repo();
+    let file = temp.path().join("README.md");
+
+    rung().arg("init").current_dir(&temp).assert().success();
+    fs::write(&file, "# Feature heading\n").unwrap();
+    rung()
+        .args(["create", "feature-1", "-m", "Change the heading"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+
+    fs::write(&file, "# Corrected heading\n").unwrap();
+    Command::new("git")
+        .args(["add", "README.md"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+
+    rung()
+        .args(["absorb", "--dry-run", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Change the heading (1 hunk(s))"))
+        .stdout(predicate::str::contains("Dry run - no changes made"));
+    Command::new("git")
+        .args(["diff", "--cached", "--name-only"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("README.md"));
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Created 1 fixup commit(s)"));
+    Command::new("git")
+        .args(["show", "-s", "--format=%s", "HEAD"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("fixup! Change the heading"));
+    Command::new("git")
+        .args(["show", "HEAD:README.md"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout("# Corrected heading\n");
+}
+
+#[test]
 fn test_absorb_alias() {
     let temp = setup_git_repo();
 

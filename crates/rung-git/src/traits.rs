@@ -156,7 +156,7 @@ pub trait AbsorbOps: GitOps {
     /// Get the staged diff as a list of hunks.
     fn staged_diff_hunks(&self) -> Result<Vec<Hunk>>;
 
-    /// Query git blame for a specific line range in a file.
+    /// Query git blame for a specific line range in a file at HEAD.
     fn blame_lines(&self, file_path: &str, start: u32, end: u32) -> Result<Vec<BlameResult>>;
 
     /// Check if a commit is an ancestor of another commit.
