@@ -61,10 +61,10 @@ impl Repository {
         Ok(parse_diff_hunks(&stdout))
     }
 
-    /// Query git blame for a specific line range in a file.
+    /// Query git blame for a specific line range in a file at HEAD.
     ///
     /// Returns the commits that last modified lines in the given range.
-    /// Uses `git blame -L <start>,<end>` for targeted queries.
+    /// Staged diff old-side line numbers refer to this revision.
     ///
     /// # Errors
     /// Returns error if blame fails or commit cannot be found.
@@ -74,7 +74,16 @@ impl Repository {
         // Use -l for full commit hashes, -s for suppressing author/date
         let line_range = format!("{start},{end}");
         let output = std::process::Command::new("git")
-            .args(["blame", "-l", "-s", "-L", &line_range, "--", file_path])
+            .args([
+                "blame",
+                "-l",
+                "-s",
+                "-L",
+                &line_range,
+                "HEAD",
+                "--",
+                file_path,
+            ])
             .current_dir(workdir)
             .output()
             .map_err(|e| Error::Git2(git2::Error::from_str(&e.to_string())))?;
