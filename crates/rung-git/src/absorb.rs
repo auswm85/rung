@@ -10,8 +10,10 @@ use git2::Oid;
 /// A hunk of changes from a staged diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hunk {
-    /// File path relative to repository root.
+    /// Staged file path relative to repository root.
     pub file_path: String,
+    /// Path at HEAD when the staged file was renamed.
+    pub old_file_path: Option<String>,
     /// Starting line in the original file (1-indexed, before changes).
     pub old_start: u32,
     /// Number of lines in the original file.
@@ -213,6 +215,7 @@ impl AbsorbOps for Repository {
 fn parse_diff_hunks(diff: &str) -> Vec<Hunk> {
     let mut hunks = Vec::new();
     let mut current_file: Option<String> = None;
+    let mut old_file_path: Option<String> = None;
     let mut hunk_content = String::new();
     let mut current_hunk: Option<(u32, u32, u32, u32)> = None;
     let mut is_new_file = false;
@@ -226,6 +229,7 @@ fn parse_diff_hunks(diff: &str) -> Vec<Hunk> {
             {
                 hunks.push(Hunk {
                     file_path: file.clone(),
+                    old_file_path: old_file_path.take(),
                     old_start,
                     old_lines,
                     new_start,
@@ -237,10 +241,21 @@ fn parse_diff_hunks(diff: &str) -> Vec<Hunk> {
             hunk_content.clear();
             current_hunk = None;
             is_new_file = false;
+            old_file_path = None;
 
             // Parse file path from "diff --git a/path b/path"
             // Use robust parsing to handle paths containing " b/"
             current_file = parse_diff_git_path(line);
+            continue;
+        }
+
+        // Rename headers give each path separately, including spaces.
+        if let Some(path) = line.strip_prefix("rename from ") {
+            old_file_path = Some(path.to_owned());
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("rename to ") {
+            current_file = Some(path.to_owned());
             continue;
         }
 
@@ -258,6 +273,7 @@ fn parse_diff_hunks(diff: &str) -> Vec<Hunk> {
             {
                 hunks.push(Hunk {
                     file_path: file.clone(),
+                    old_file_path: old_file_path.clone(),
                     old_start,
                     old_lines,
                     new_start,
@@ -297,6 +313,7 @@ fn parse_diff_hunks(diff: &str) -> Vec<Hunk> {
     {
         hunks.push(Hunk {
             file_path: file.clone(),
+            old_file_path,
             old_start,
             old_lines,
             new_start,

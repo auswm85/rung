@@ -80,8 +80,10 @@ pub fn run(dry_run: bool, base: Option<&str>) -> Result<()> {
         return Ok(());
     }
 
-    // Show what will be absorbed
-    output::info(&format!("{} hunk(s) will be absorbed:", plan.actions.len()));
+    output::info(&format!(
+        "{} hunk(s) map to target commits:",
+        plan.actions.len()
+    ));
     print_absorb_plan(&plan.actions);
 
     if dry_run {
