@@ -165,7 +165,7 @@ $ rung submit
 - The original branch is reparented onto the last created branch
 - Always commit or stash your changes before splitting
 - Use `--dry-run` to preview the resulting stack structure
-- Backup refs are stored in `.git/rung/backups/` for undo capability
+- Backup refs are stored in `.git/rung/refs/` for undo capability
 
 ## Limitations
 

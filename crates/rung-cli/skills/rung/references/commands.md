@@ -43,7 +43,7 @@ rebase does not reach.
 | Command | Purpose | Agent-relevant flags |
 |---|---|---|
 | `rung submit` | Push every stack branch and create or update PRs/MRs. | `-m`/`--message <msg>` or `--amend` for uncommitted changes (both run `git add -A`, untracked files included, unless the only changes are untracked files), `--draft`, `-t`/`--title <title>`, `--dry-run`, `--force` (lease-protected force push), `--json` |
-| `rung sync` | Detect merged PRs, rebase the stack, retarget PR bases, push. Exits 0 even when paused on a conflict; check `status` in `--json` output. | `--check` (predict conflicts only), `--continue`, `--abort`, `--no-push`, `-b`/`--base <branch>`, `--dry-run`, `--json` |
+| `rung sync` | Detect merged PRs, rebase the stack, retarget PR bases, push. Exits 1 when paused on a conflict. | `--check` (predict conflicts only), `--continue`, `--abort`, `--no-push`, `-b`/`--base <branch>`, `--dry-run`, `--json` |
 | `rung merge` | Merge the current branch's PR/MR, check out and pull the parent, delete the branch locally and on the remote. | `-m`/`--method squash\|merge\|rebase` (default squash), `--no-delete` (keep the remote branch), `--json` |
 | `rung undo` | Restore all branches to their state before the last sync. | |
 
