@@ -247,15 +247,15 @@ impl AbsorbOps for Repository {
 /// Keep the original content bytes (including rename headers and missing final
 /// newlines). Emit a file header only when its first selected hunk is found.
 fn selected_patch(diff: &[u8], selected: &[&Hunk]) -> Result<Vec<u8>> {
-    let hunks = parse_diff_hunks(&String::from_utf8_lossy(diff));
-    let mut iter = hunks.iter();
+    let hunks = indexed_hunks(&String::from_utf8_lossy(diff));
+    let mut iter = hunks.iter().peekable();
     let mut patch = Vec::new();
     let mut header = Vec::new();
     let mut in_header = false;
     let mut include = false;
     let mut matched = 0;
     let mut skipped_lines = 0_i64;
-    for line in diff.split_inclusive(|&byte| byte == b'\n') {
+    for (index, line) in diff.split_inclusive(|&byte| byte == b'\n').enumerate() {
         if line.starts_with(b"diff --git ") {
             header.clear();
             skipped_lines = 0;
@@ -263,9 +263,10 @@ fn selected_patch(diff: &[u8], selected: &[&Hunk]) -> Result<Vec<u8>> {
             include = false;
         } else if line.starts_with(b"@@ ") {
             in_header = false;
-            let hunk = iter
-                .next()
-                .ok_or_else(|| git2::Error::from_str("unparsed staged hunk"))?;
+            let Some((_, hunk)) = iter.next_if(|(pos, _)| *pos == index) else {
+                include = false;
+                continue;
+            };
             include = selected.contains(&hunk);
             if !include {
                 skipped_lines += i64::from(hunk.new_lines) - i64::from(hunk.old_lines);
@@ -298,117 +299,88 @@ fn selected_patch(diff: &[u8], selected: &[&Hunk]) -> Result<Vec<u8>> {
 
 /// Parse unified diff output into hunks.
 fn parse_diff_hunks(diff: &str) -> Vec<Hunk> {
+    indexed_hunks(diff)
+        .into_iter()
+        .map(|(_, hunk)| hunk)
+        .collect()
+}
+
+// Keep each hunk's header line number so a skipped path cannot shift the
+// selection onto an unrelated file in the raw patch.
+fn indexed_hunks(diff: &str) -> Vec<(usize, Hunk)> {
     let mut hunks = Vec::new();
-    let mut current_file: Option<String> = None;
-    let mut old_file_path: Option<String> = None;
-    let mut hunk_content = String::new();
-    let mut current_hunk: Option<(u32, u32, u32, u32)> = None;
+    let mut current_file = None;
+    let mut old_file_path = None;
     let mut is_new_file = false;
+    let mut active: Option<&mut Hunk> = None;
 
-    for line in diff.lines() {
-        // New file header: diff --git a/path b/path
+    for (index, line) in diff.lines().enumerate() {
         if line.starts_with("diff --git ") {
-            // Save previous hunk if exists
-            if let (Some(file), Some((old_start, old_lines, new_start, new_lines))) =
-                (&current_file, current_hunk)
-            {
-                hunks.push(Hunk {
-                    file_path: file.clone(),
-                    old_file_path: old_file_path.take(),
-                    old_start,
-                    old_lines,
-                    new_start,
-                    new_lines,
-                    content: hunk_content.clone(),
-                    is_new_file,
-                });
-            }
-            hunk_content.clear();
-            current_hunk = None;
-            is_new_file = false;
-            old_file_path = None;
-
-            // Parse file path from "diff --git a/path b/path"
-            // Use robust parsing to handle paths containing " b/"
+            active = None;
             current_file = parse_diff_git_path(line);
-            continue;
-        }
-
-        // Rename headers give each path separately, including spaces.
-        if let Some(path) = line.strip_prefix("rename from ") {
-            old_file_path = Some(path.to_owned());
-            continue;
-        }
-        if let Some(path) = line.strip_prefix("rename to ") {
-            current_file = Some(path.to_owned());
-            continue;
-        }
-
-        // Detect new file mode
-        if line.starts_with("new file mode") {
+            old_file_path = None;
+            is_new_file = false;
+        } else if let Some(path) = line.strip_prefix("rename from ") {
+            old_file_path = decode_git_path(path);
+        } else if let Some(path) = line.strip_prefix("rename to ") {
+            current_file = decode_git_path(path);
+        } else if line.starts_with("new file mode") {
             is_new_file = true;
-            continue;
-        }
-
-        // Hunk header: @@ -old_start,old_lines +new_start,new_lines @@
-        if line.starts_with("@@ ") {
-            // Save previous hunk if exists
-            if let (Some(file), Some((old_start, old_lines, new_start, new_lines))) =
-                (&current_file, current_hunk)
-            {
-                hunks.push(Hunk {
-                    file_path: file.clone(),
-                    old_file_path: old_file_path.clone(),
-                    old_start,
-                    old_lines,
-                    new_start,
-                    new_lines,
-                    content: hunk_content.clone(),
-                    is_new_file,
-                });
+        } else if line.starts_with("@@ ") {
+            active = None;
+            if let (Some(file), Some((old, new))) = (&current_file, parse_hunk_header(line)) {
+                hunks.push((
+                    index,
+                    Hunk {
+                        file_path: file.clone(),
+                        old_file_path: old_file_path.clone(),
+                        old_start: old.0,
+                        old_lines: old.1,
+                        new_start: new.0,
+                        new_lines: new.1,
+                        content: String::new(),
+                        is_new_file,
+                    },
+                ));
+                active = hunks.last_mut().map(|(_, hunk)| hunk);
             }
-            hunk_content.clear();
-
-            // Parse hunk header
-            if let Some((old, new)) = parse_hunk_header(line) {
-                current_hunk = Some((old.0, old.1, new.0, new.1));
-            }
-            continue;
-        }
-
-        // Skip other headers
-        if line.starts_with("---")
-            || line.starts_with("+++")
-            || line.starts_with("index ")
-            || line.starts_with("deleted file")
-        {
-            continue;
-        }
-
-        // Accumulate hunk content
-        if current_hunk.is_some() {
-            hunk_content.push_str(line);
-            hunk_content.push('\n');
+        } else if let Some(hunk) = &mut active {
+            hunk.content.push_str(line);
+            hunk.content.push('\n');
         }
     }
+    hunks
+}
 
-    // Don't forget the last hunk
-    if let (Some(file), Some((old_start, old_lines, new_start, new_lines))) =
-        (&current_file, current_hunk)
-    {
-        hunks.push(Hunk {
-            file_path: file.clone(),
-            old_file_path,
-            old_start,
-            old_lines,
-            new_start,
-            new_lines,
-            content: hunk_content,
-            is_new_file,
+// Git quotes paths as C strings, escaping non-ASCII bytes as octal by default.
+fn decode_git_path(path: &str) -> Option<String> {
+    let Some(quoted) = path.strip_prefix('"') else {
+        return Some(path.to_owned());
+    };
+    let mut bytes = quoted.strip_suffix('"')?.bytes();
+    let mut decoded = Vec::new();
+    while let Some(byte) = bytes.next() {
+        if byte != b'\\' {
+            decoded.push(byte);
+            continue;
+        }
+        decoded.push(match bytes.next()? {
+            c @ (b'\\' | b'"') => c,
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            first @ b'0'..=b'3' => {
+                let digits = [first, bytes.next()?, bytes.next()?];
+                u8::from_str_radix(std::str::from_utf8(&digits).ok()?, 8).ok()?
+            }
+            _ => return None,
         });
     }
-
-    hunks
+    String::from_utf8(decoded).ok()
 }
 
 /// Parse file path from a "diff --git a/path b/path" line.
@@ -419,38 +391,18 @@ fn parse_diff_git_path(line: &str) -> Option<String> {
     // Format: "diff --git a/<path> b/<path>"
     let line = line.strip_prefix("diff --git ")?;
 
-    // For non-rename cases, a-path and b-path are identical.
-    // The line format is "a/<path> b/<path>".
-    let after_a = line.strip_prefix("a/")?;
-
-    // Since paths are symmetric: "<path> b/<path>"
-    // Total length = path_len + 3 (" b/") + path_len
-    // So: path_len = (total_len - 3) / 2
-    let total_len = after_a.len();
-    if total_len < 4 {
-        // Too short to contain " b/" + at least 1 char
-        return None;
+    // Rename headers override these paths individually. For ordinary files
+    // the two names have identical lengths, even with embedded " b/".
+    if let Some(paths) = line.strip_prefix("\"a/") {
+        let (_, dest) = paths.split_once("\" \"b/")?;
+        return decode_git_path(&format!("\"{dest}"));
     }
-
-    // Calculate expected path length assuming symmetric paths
-    let path_len = (total_len - 3) / 2;
-
-    // Verify the separator is at the expected position
-    let expected_sep = &after_a[path_len..path_len + 3];
-    if expected_sep == " b/" {
-        let a_path = &after_a[..path_len];
-        let b_path = &after_a[path_len + 3..];
-
-        // Verify paths match (for non-renames)
-        if a_path == b_path {
-            return Some(b_path.to_string());
-        }
-        // For renames, paths differ; return b-path (destination)
-        return Some(b_path.to_string());
-    }
-
-    // Fallback for unusual cases: try simple split
-    line.split(" b/").nth(1).map(String::from)
+    let paths = line.strip_prefix("a/")?;
+    let midpoint = paths.len().checked_sub(3)? / 2;
+    paths
+        .get(midpoint..)?
+        .strip_prefix(" b/")
+        .map(str::to_owned)
 }
 
 /// Parse a hunk header line like "@@ -1,3 +1,4 @@" or "@@ -1 +1,2 @@"
@@ -527,6 +479,32 @@ mod tests {
         assert_eq!(
             parse_diff_git_path("diff --git a/deep/nested/path/file.rs b/deep/nested/path/file.rs"),
             Some("deep/nested/path/file.rs".to_string())
+        );
+    }
+
+    #[test]
+    fn test_selected_patch_skips_unrepresentable_paths() {
+        let skipped = r#"diff --git "a/\377.txt" "b/\377.txt"
+--- "a/\377.txt"
++++ "b/\377.txt"
+@@ -1 +1 @@
+-old
++new
+"#;
+        let selected = r#"diff --git "a/caf\303\251.txt" "b/caf\303\251.txt"
+--- "a/caf\303\251.txt"
++++ "b/caf\303\251.txt"
+@@ -1,1 +1,1 @@
+-old
++new
+"#;
+        let patch = format!("{skipped}{selected}");
+        let hunks = parse_diff_hunks(&patch);
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(hunks[0].file_path, "café.txt");
+        assert_eq!(
+            selected_patch(patch.as_bytes(), &[&hunks[0]]).unwrap(),
+            selected.as_bytes()
         );
     }
 

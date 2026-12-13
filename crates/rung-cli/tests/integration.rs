@@ -989,10 +989,11 @@ fn test_absorb_leaves_unmapped_lines_in_the_same_file_staged() {
         .assert()
         .success();
 
+    fs::write(temp.path().join("café.txt"), "Other work\n").unwrap();
     let staged = "# New title\nExtra line\n\nFeature\nDetails\nFooter\n";
     fs::write(&file, staged).unwrap();
     Command::new("git")
-        .args(["add", "README.md"])
+        .args(["add", "README.md", "café.txt"])
         .current_dir(&temp)
         .assert()
         .success();
@@ -1021,8 +1022,8 @@ fn test_absorb_leaves_unmapped_lines_in_the_same_file_staged() {
 #[test]
 fn test_absorb_blames_the_original_path_for_a_staged_rename() {
     let temp = setup_git_repo();
-    let file = temp.path().join("original file.txt");
-    let renamed = temp.path().join("renamed note.txt");
+    let file = temp.path().join("original café.txt");
+    let renamed = temp.path().join("renamed café.txt");
 
     rung().arg("init").current_dir(&temp).assert().success();
     fs::write(
@@ -1031,7 +1032,7 @@ fn test_absorb_blames_the_original_path_for_a_staged_rename() {
     )
     .unwrap();
     Command::new("git")
-        .args(["add", "original file.txt"])
+        .args(["add", "original café.txt"])
         .current_dir(&temp)
         .assert()
         .success();
@@ -1041,7 +1042,7 @@ fn test_absorb_blames_the_original_path_for_a_staged_rename() {
         .assert()
         .success();
     Command::new("git")
-        .args(["mv", "original file.txt", "renamed note.txt"])
+        .args(["mv", "original café.txt", "renamed café.txt"])
         .current_dir(&temp)
         .assert()
         .success();
@@ -1051,7 +1052,7 @@ fn test_absorb_blames_the_original_path_for_a_staged_rename() {
     )
     .unwrap();
     Command::new("git")
-        .args(["add", "renamed note.txt"])
+        .args(["add", "renamed café.txt"])
         .current_dir(&temp)
         .assert()
         .success();
@@ -1064,7 +1065,7 @@ fn test_absorb_blames_the_original_path_for_a_staged_rename() {
         .stdout(predicate::str::contains(
             "Add the original file (1 hunk(s))",
         ))
-        .stdout(predicate::str::contains("renamed note.txt"));
+        .stdout(predicate::str::contains("renamed café.txt"));
 }
 
 #[test]
