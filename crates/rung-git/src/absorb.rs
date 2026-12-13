@@ -6,6 +6,7 @@ use crate::Repository;
 use crate::error::{Error, Result};
 use crate::traits::AbsorbOps;
 use git2::Oid;
+use std::io::Write;
 
 /// A hunk of changes from a staged diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,10 +47,25 @@ impl Repository {
     /// # Errors
     /// Returns error if git diff fails or output cannot be parsed.
     pub fn staged_diff_hunks(&self) -> Result<Vec<Hunk>> {
+        Ok(parse_diff_hunks(&String::from_utf8_lossy(
+            &self.staged_patch()?,
+        )))
+    }
+
+    fn staged_patch(&self) -> Result<Vec<u8>> {
         let workdir = self.workdir().ok_or(Error::NotARepository)?;
 
         let output = std::process::Command::new("git")
-            .args(["diff", "--cached", "-U0", "--no-color"])
+            .args([
+                "diff",
+                "--cached",
+                "-U0",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+            ])
             .current_dir(workdir)
             .output()
             .map_err(|e| Error::Git2(git2::Error::from_str(&e.to_string())))?;
@@ -59,8 +75,7 @@ impl Repository {
             return Err(Error::Git2(git2::Error::from_str(&stderr)));
         }
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        Ok(parse_diff_hunks(&stdout))
+        Ok(output.stdout)
     }
 
     /// Query git blame for a specific line range in a file at HEAD.
@@ -101,24 +116,42 @@ impl Repository {
 
     /// Create a fixup commit targeting the specified commit.
     ///
-    /// Equivalent to `git commit --fixup=<target>`.
+    /// Use a temporary index so unselected changes stay staged after HEAD advances.
     /// Staged changes must exist before calling this.
     ///
     /// # Errors
     /// Returns error if commit creation fails.
-    pub fn create_fixup_commit(&self, target: Oid) -> Result<Oid> {
+    pub fn create_fixup_commit(&self, target: Oid, hunks: &[&Hunk]) -> Result<Oid> {
         let workdir = self.workdir().ok_or(Error::NotARepository)?;
 
-        let output = std::process::Command::new("git")
-            .args(["commit", "--fixup", &target.to_string()])
-            .current_dir(workdir)
-            .output()
-            .map_err(|e| Error::Git2(git2::Error::from_str(&e.to_string())))?;
+        let temp = tempfile::tempdir()?;
+        let index = temp.path().join("index");
+        let patch = temp.path().join("mapped.patch");
+        std::fs::write(&patch, selected_patch(&self.staged_patch()?, hunks)?)?;
 
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(Error::Git2(git2::Error::from_str(&stderr)));
-        }
+        let run = |args: &[&str]| -> Result<()> {
+            let output = std::process::Command::new("git")
+                .current_dir(workdir)
+                .env("GIT_INDEX_FILE", &index)
+                .args(args)
+                .output()?;
+            if !output.status.success() {
+                return Err(git2::Error::from_str(&String::from_utf8_lossy(&output.stderr)).into());
+            }
+            Ok(())
+        };
+
+        run(&["read-tree", "HEAD"])?;
+        run(&[
+            "apply",
+            "--cached",
+            "--unidiff-zero",
+            "--whitespace=nowarn",
+            patch
+                .to_str()
+                .ok_or_else(|| git2::Error::from_str("invalid temporary path"))?,
+        ])?;
+        run(&["commit", "--fixup", &target.to_string()])?;
 
         // Get the commit we just created
         let head = self.inner().head()?.peel_to_commit()?;
@@ -206,9 +239,61 @@ impl AbsorbOps for Repository {
         Self::is_ancestor(self, ancestor, descendant)
     }
 
-    fn create_fixup_commit(&self, target: Oid) -> Result<Oid> {
-        Self::create_fixup_commit(self, target)
+    fn create_fixup_commit(&self, target: Oid, hunks: &[&Hunk]) -> Result<Oid> {
+        Self::create_fixup_commit(self, target, hunks)
     }
+}
+
+/// Keep the original content bytes (including rename headers and missing final
+/// newlines). Emit a file header only when its first selected hunk is found.
+fn selected_patch(diff: &[u8], selected: &[&Hunk]) -> Result<Vec<u8>> {
+    let hunks = parse_diff_hunks(&String::from_utf8_lossy(diff));
+    let mut iter = hunks.iter();
+    let mut patch = Vec::new();
+    let mut header = Vec::new();
+    let mut in_header = false;
+    let mut include = false;
+    let mut matched = 0;
+    let mut skipped_lines = 0_i64;
+    for line in diff.split_inclusive(|&byte| byte == b'\n') {
+        if line.starts_with(b"diff --git ") {
+            header.clear();
+            skipped_lines = 0;
+            in_header = true;
+            include = false;
+        } else if line.starts_with(b"@@ ") {
+            in_header = false;
+            let hunk = iter
+                .next()
+                .ok_or_else(|| git2::Error::from_str("unparsed staged hunk"))?;
+            include = selected.contains(&hunk);
+            if !include {
+                skipped_lines += i64::from(hunk.new_lines) - i64::from(hunk.old_lines);
+                continue;
+            }
+
+            patch.append(&mut header);
+            matched += 1;
+            // Pure insertions have no context to locate them. Their destination
+            // must exclude the line count changes in earlier skipped hunks.
+            let start = i64::from(hunk.new_start) - skipped_lines;
+            writeln!(
+                patch,
+                "@@ -{},{} +{},{} @@",
+                hunk.old_start, hunk.old_lines, start, hunk.new_lines
+            )?;
+            continue;
+        }
+        if in_header {
+            header.extend_from_slice(line);
+        } else if include {
+            patch.extend_from_slice(line);
+        }
+    }
+    if matched != selected.len() || iter.next().is_some() {
+        return Err(git2::Error::from_str("staged hunks changed during absorb").into());
+    }
+    Ok(patch)
 }
 
 /// Parse unified diff output into hunks.

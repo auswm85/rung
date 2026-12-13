@@ -50,6 +50,10 @@ pub enum Error {
     #[error("blame error: {0}")]
     BlameError(String),
 
+    /// Failed to prepare a temporary index or run Git.
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+
     /// Underlying git2 error.
     #[error("git error: {0}")]
     Git2(#[from] git2::Error),

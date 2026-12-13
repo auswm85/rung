@@ -949,28 +949,20 @@ fn test_absorb_targets_the_commit_before_a_staged_edit() {
         .args(["absorb", "--base", "main"])
         .current_dir(&temp)
         .assert()
-        .failure()
-        .stderr(predicate::str::contains(
-            "some staged hunks could not be mapped",
-        ));
+        .success()
+        .stdout(predicate::str::contains("Created 1 fixup commit(s)"));
+    Command::new("git")
+        .args(["show", "--format=", "--name-only", "HEAD"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout("README.md\n");
     Command::new("git")
         .args(["diff", "--cached", "--name-only"])
         .current_dir(&temp)
         .assert()
         .success()
-        .stdout("README.md\nnotes.txt\n");
-    Command::new("git")
-        .args(["restore", "--staged", "--", "notes.txt"])
-        .current_dir(&temp)
-        .assert()
-        .success();
-
-    rung()
-        .args(["absorb", "--base", "main"])
-        .current_dir(&temp)
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("Created 1 fixup commit(s)"));
+        .stdout("notes.txt\n");
     Command::new("git")
         .args(["show", "-s", "--format=%s", "HEAD"])
         .current_dir(&temp)
@@ -983,6 +975,47 @@ fn test_absorb_targets_the_commit_before_a_staged_edit() {
         .assert()
         .success()
         .stdout("# Corrected heading\n");
+}
+
+#[test]
+fn test_absorb_leaves_unmapped_lines_in_the_same_file_staged() {
+    let temp = setup_git_repo();
+    let file = temp.path().join("README.md");
+    rung().arg("init").current_dir(&temp).assert().success();
+    fs::write(&file, "# Test Repo\n\nFeature\nFooter\n").unwrap();
+    rung()
+        .args(["create", "feature-1", "-m", "Add feature"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+
+    let staged = "# New title\nExtra line\n\nFeature\nDetails\nFooter\n";
+    fs::write(&file, staged).unwrap();
+    Command::new("git")
+        .args(["add", "README.md"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    fs::write(&file, "Unstaged work\n").unwrap();
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    Command::new("git")
+        .args(["show", "HEAD:README.md"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout("# Test Repo\n\nFeature\nDetails\nFooter\n");
+    Command::new("git")
+        .args(["show", ":README.md"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(staged);
+    assert_eq!(fs::read_to_string(file).unwrap(), "Unstaged work\n");
 }
 
 #[test]

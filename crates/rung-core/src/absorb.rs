@@ -220,23 +220,13 @@ where
 /// This modifies the repository by creating new commits.
 ///
 /// # Errors
-/// Returns error if commit creation fails, if some hunks could not be mapped,
-/// or if the hunks target multiple commits.
-/// Multiple targets are not supported because git commit consumes the entire
-/// staging area, making it impossible to create separate fixup commits for
-/// different targets without per-hunk staging (a future enhancement).
+/// Returns an error if commit creation fails or the plan targets multiple commits.
 pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<AbsorbResult> {
     if plan.actions.is_empty() {
         return Ok(AbsorbResult {
             fixups_created: 0,
             targeted_commits: vec![],
         });
-    }
-
-    if !plan.unmapped.is_empty() {
-        return Err(crate::error::Error::Absorb(
-            "some staged hunks could not be mapped to target commits. Stage only the hunks you want to absorb.".into(),
-        ));
     }
 
     // Group actions by target commit
@@ -249,8 +239,6 @@ pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<Absor
             .push(action);
     }
 
-    // Reject multi-target plans - git commit consumes the entire index,
-    // so we can't create separate fixup commits without per-hunk staging.
     if by_target.len() > 1 {
         let target_descriptions: Vec<String> = by_target
             .iter()
@@ -262,7 +250,7 @@ pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<Absor
             })
             .collect();
         return Err(crate::error::Error::Absorb(format!(
-            "staged changes target {} different commits; selective hunk staging not supported. \
+            "staged changes target {} different commits; multiple fixup targets are not supported. \
              Targets: {}. Stage fewer changes so all hunks target the same commit.",
             by_target.len(),
             target_descriptions.join(", ")
@@ -272,8 +260,9 @@ pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<Absor
     let mut targeted_commits = Vec::new();
 
     // Create fixup commit for the single target
-    for target in by_target.keys() {
-        repo.create_fixup_commit(*target)?;
+    for (target, actions) in &by_target {
+        let hunks: Vec<_> = actions.iter().map(|action| &action.hunk).collect();
+        repo.create_fixup_commit(*target, &hunks)?;
         targeted_commits.push(*target);
     }
 
@@ -470,7 +459,7 @@ mod tests {
                 .unwrap_or(false))
         }
 
-        fn create_fixup_commit(&self, target: Oid) -> rung_git::Result<Oid> {
+        fn create_fixup_commit(&self, target: Oid, _hunks: &[&Hunk]) -> rung_git::Result<Oid> {
             self.fixup_commits_created.borrow_mut().push(target);
             // Return a new "fixup" commit OID
             Ok(Oid::from_str("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap())
@@ -1067,6 +1056,6 @@ mod tests {
         let err = result.unwrap_err();
         let err_msg = err.to_string();
         assert!(err_msg.contains("2 different commits"));
-        assert!(err_msg.contains("selective hunk staging not supported"));
+        assert!(err_msg.contains("multiple fixup targets are not supported"));
     }
 }

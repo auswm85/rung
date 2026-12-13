@@ -163,5 +163,5 @@ pub trait AbsorbOps: GitOps {
     fn is_ancestor(&self, ancestor: Oid, descendant: Oid) -> Result<bool>;
 
     /// Create a fixup commit targeting the specified commit.
-    fn create_fixup_commit(&self, target: Oid) -> Result<Oid>;
+    fn create_fixup_commit(&self, target: Oid, hunks: &[&Hunk]) -> Result<Oid>;
 }
