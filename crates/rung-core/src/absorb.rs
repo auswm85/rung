@@ -151,8 +151,9 @@ where
         };
 
         // Query blame for the original lines (or adjacent line for insert-only hunks)
+        let blame_path = hunk.old_file_path.as_deref().unwrap_or(&hunk.file_path);
         let blame_result: Vec<BlameResult> =
-            match repo.blame_lines(&hunk.file_path, blame_start, blame_end) {
+            match repo.blame_lines(blame_path, blame_start, blame_end) {
                 Ok(results) => results,
                 Err(e) => {
                     unmapped.push(UnmappedHunk {
@@ -219,10 +220,7 @@ where
 /// This modifies the repository by creating new commits.
 ///
 /// # Errors
-/// Returns error if commit creation fails or if hunks target multiple commits.
-/// Multiple targets are not supported because git commit consumes the entire
-/// staging area, making it impossible to create separate fixup commits for
-/// different targets without per-hunk staging (a future enhancement).
+/// Returns an error if commit creation fails or the plan targets multiple commits.
 pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<AbsorbResult> {
     if plan.actions.is_empty() {
         return Ok(AbsorbResult {
@@ -241,8 +239,6 @@ pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<Absor
             .push(action);
     }
 
-    // Reject multi-target plans - git commit consumes the entire index,
-    // so we can't create separate fixup commits without per-hunk staging.
     if by_target.len() > 1 {
         let target_descriptions: Vec<String> = by_target
             .iter()
@@ -254,7 +250,7 @@ pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<Absor
             })
             .collect();
         return Err(crate::error::Error::Absorb(format!(
-            "staged changes target {} different commits; selective hunk staging not supported. \
+            "staged changes target {} different commits; multiple fixup targets are not supported. \
              Targets: {}. Stage fewer changes so all hunks target the same commit.",
             by_target.len(),
             target_descriptions.join(", ")
@@ -264,8 +260,9 @@ pub fn execute_absorb<G: AbsorbOps>(repo: &G, plan: &AbsorbPlan) -> Result<Absor
     let mut targeted_commits = Vec::new();
 
     // Create fixup commit for the single target
-    for target in by_target.keys() {
-        repo.create_fixup_commit(*target)?;
+    for (target, actions) in &by_target {
+        let hunks: Vec<_> = actions.iter().map(|action| &action.hunk).collect();
+        repo.create_fixup_commit(*target, &hunks)?;
         targeted_commits.push(*target);
     }
 
@@ -462,7 +459,7 @@ mod tests {
                 .unwrap_or(false))
         }
 
-        fn create_fixup_commit(&self, target: Oid) -> rung_git::Result<Oid> {
+        fn create_fixup_commit(&self, target: Oid, _hunks: &[&Hunk]) -> rung_git::Result<Oid> {
             self.fixup_commits_created.borrow_mut().push(target);
             // Return a new "fixup" commit OID
             Ok(Oid::from_str("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap())
@@ -624,6 +621,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "new_file.rs".to_string(),
+            old_file_path: None,
             old_start: 0,
             old_lines: 0,
             new_start: 1,
@@ -653,6 +651,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -692,6 +691,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -735,6 +735,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -773,6 +774,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -811,6 +813,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -843,6 +846,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10,
             old_lines: 5,
             new_start: 10,
@@ -878,6 +882,7 @@ mod tests {
         let mut repo = MockRepo::default();
         repo.hunks = vec![Hunk {
             file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
             old_start: 10, // Line where insertion happens
             old_lines: 0,  // Insert-only: no lines deleted
             new_start: 10,
@@ -932,6 +937,7 @@ mod tests {
             actions: vec![AbsorbAction {
                 hunk: Hunk {
                     file_path: "src/lib.rs".to_string(),
+                    old_file_path: None,
                     old_start: 10,
                     old_lines: 5,
                     new_start: 10,
@@ -967,6 +973,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/lib.rs".to_string(),
+                        old_file_path: None,
                         old_start: 10,
                         old_lines: 5,
                         new_start: 10,
@@ -980,6 +987,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/main.rs".to_string(),
+                        old_file_path: None,
                         old_start: 20,
                         old_lines: 3,
                         new_start: 20,
@@ -1012,6 +1020,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/lib.rs".to_string(),
+                        old_file_path: None,
                         old_start: 10,
                         old_lines: 5,
                         new_start: 10,
@@ -1025,6 +1034,7 @@ mod tests {
                 AbsorbAction {
                     hunk: Hunk {
                         file_path: "src/main.rs".to_string(),
+                        old_file_path: None,
                         old_start: 20,
                         old_lines: 3,
                         new_start: 20,
@@ -1046,6 +1056,6 @@ mod tests {
         let err = result.unwrap_err();
         let err_msg = err.to_string();
         assert!(err_msg.contains("2 different commits"));
-        assert!(err_msg.contains("selective hunk staging not supported"));
+        assert!(err_msg.contains("multiple fixup targets are not supported"));
     }
 }
