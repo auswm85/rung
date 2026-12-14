@@ -47,16 +47,16 @@ impl Repository {
     /// # Errors
     /// Returns error if git diff fails or output cannot be parsed.
     pub fn staged_diff_hunks(&self) -> Result<Vec<Hunk>> {
-        Ok(parse_diff_hunks(&String::from_utf8_lossy(
-            &self.staged_patch()?,
-        )))
+        Ok(parse_diff_hunks(&self.staged_patch()?))
     }
 
-    fn staged_patch(&self) -> Result<Vec<u8>> {
+    fn staged_patch(&self) -> Result<String> {
         let workdir = self.workdir().ok_or(Error::NotARepository)?;
 
         let output = std::process::Command::new("git")
             .args([
+                "-c",
+                "core.quotePath=true",
                 "diff",
                 "--cached",
                 "-U0",
@@ -75,7 +75,9 @@ impl Repository {
             return Err(Error::Git2(git2::Error::from_str(&stderr)));
         }
 
-        Ok(output.stdout)
+        // Never let two different byte sequences match via replacement characters.
+        String::from_utf8(output.stdout)
+            .map_err(|_| git2::Error::from_str("staged patch is not valid UTF-8").into())
     }
 
     /// Query git blame for a specific line range in a file at HEAD.
@@ -124,16 +126,22 @@ impl Repository {
     pub fn create_fixup_commit(&self, target: Oid, hunks: &[&Hunk]) -> Result<Oid> {
         let workdir = self.workdir().ok_or(Error::NotARepository)?;
 
+        if self.state() != git2::RepositoryState::Clean {
+            return Err(git2::Error::from_str(
+                "cannot absorb during a merge or other Git operation",
+            )
+            .into());
+        }
+        let base = self.inner().head()?.peel_to_commit()?.id().to_string();
         let temp = tempfile::tempdir()?;
         let index = temp.path().join("index");
         let patch = temp.path().join("mapped.patch");
         std::fs::write(&patch, selected_patch(&self.staged_patch()?, hunks)?)?;
 
-        let run = |args: &[&str]| -> Result<()> {
-            let output = std::process::Command::new("git")
+        let run = |git: &mut std::process::Command| -> Result<()> {
+            let output = git
                 .current_dir(workdir)
                 .env("GIT_INDEX_FILE", &index)
-                .args(args)
                 .output()?;
             if !output.status.success() {
                 return Err(git2::Error::from_str(&String::from_utf8_lossy(&output.stderr)).into());
@@ -141,8 +149,9 @@ impl Repository {
             Ok(())
         };
 
-        run(&["read-tree", "HEAD"])?;
-        run(&[
+        let git = || std::process::Command::new("git");
+        run(git().args(["read-tree", &base]))?;
+        run(git().args([
             "apply",
             "--cached",
             "--unidiff-zero",
@@ -150,12 +159,29 @@ impl Repository {
             patch
                 .to_str()
                 .ok_or_else(|| git2::Error::from_str("invalid temporary path"))?,
-        ])?;
-        run(&["commit", "--fixup", &target.to_string()])?;
+        ]))?;
+        // A private detached HEAD lets git commit run hooks and signing
+        // without using a concurrent branch update as the fixup's parent.
+        let head = temp.path().join("HEAD");
+        std::fs::write(&head, format!("{base}\n"))?;
+        run(git()
+            .env("GIT_DIR", temp.path())
+            .env("GIT_COMMON_DIR", self.inner().commondir())
+            .env("GIT_WORK_TREE", workdir)
+            .args(["commit", "--fixup", &target.to_string()]))?;
 
-        // Get the commit we just created
-        let head = self.inner().head()?.peel_to_commit()?;
-        Ok(head.id())
+        let commit = std::fs::read_to_string(head)?;
+        let oid = Oid::from_str(commit.trim())?;
+        // Publish only if the tip still matches the tree we started from.
+        run(git().args([
+            "update-ref",
+            "-m",
+            "rung absorb",
+            "HEAD",
+            commit.trim(),
+            &base,
+        ]))?;
+        Ok(oid)
     }
 
     /// Parse blame output into `BlameResult` items.
@@ -246,8 +272,8 @@ impl AbsorbOps for Repository {
 
 /// Keep the original content bytes (including rename headers and missing final
 /// newlines). Emit a file header only when its first selected hunk is found.
-fn selected_patch(diff: &[u8], selected: &[&Hunk]) -> Result<Vec<u8>> {
-    let hunks = indexed_hunks(&String::from_utf8_lossy(diff));
+fn selected_patch(diff: &str, selected: &[&Hunk]) -> Result<Vec<u8>> {
+    let hunks = indexed_hunks(diff);
     let mut iter = hunks.iter().peekable();
     let mut patch = Vec::new();
     let mut header = Vec::new();
@@ -255,7 +281,11 @@ fn selected_patch(diff: &[u8], selected: &[&Hunk]) -> Result<Vec<u8>> {
     let mut include = false;
     let mut matched = 0;
     let mut skipped_lines = 0_i64;
-    for (index, line) in diff.split_inclusive(|&byte| byte == b'\n').enumerate() {
+    for (index, line) in diff
+        .as_bytes()
+        .split_inclusive(|&byte| byte == b'\n')
+        .enumerate()
+    {
         if line.starts_with(b"diff --git ") {
             header.clear();
             skipped_lines = 0;
@@ -286,7 +316,9 @@ fn selected_patch(diff: &[u8], selected: &[&Hunk]) -> Result<Vec<u8>> {
             continue;
         }
         if in_header {
-            header.extend_from_slice(line);
+            if !line.starts_with(b"old mode ") && !line.starts_with(b"new mode ") {
+                header.extend_from_slice(line);
+            }
         } else if include {
             patch.extend_from_slice(line);
         }
@@ -314,7 +346,7 @@ fn indexed_hunks(diff: &str) -> Vec<(usize, Hunk)> {
     let mut is_new_file = false;
     let mut active: Option<&mut Hunk> = None;
 
-    for (index, line) in diff.lines().enumerate() {
+    for (index, line) in diff.split_terminator('\n').enumerate() {
         if line.starts_with("diff --git ") {
             active = None;
             current_file = parse_diff_git_path(line);
@@ -503,8 +535,26 @@ mod tests {
         assert_eq!(hunks.len(), 1);
         assert_eq!(hunks[0].file_path, "café.txt");
         assert_eq!(
-            selected_patch(patch.as_bytes(), &[&hunks[0]]).unwrap(),
+            selected_patch(&patch, &[&hunks[0]]).unwrap(),
             selected.as_bytes()
+        );
+    }
+
+    #[test]
+    fn test_selected_patch_rejects_restaged_line_endings() {
+        let diff = "diff --git a/f b/f\n@@ -1 +1 @@\n-old\n+new\n";
+        let hunks = parse_diff_hunks(diff);
+        let restaged = diff.replace("+new\n", "+new\r\n");
+        assert!(selected_patch(&restaged, &[&hunks[0]]).is_err());
+    }
+
+    #[test]
+    fn test_selected_patch_omits_independent_mode_change() {
+        let diff = "diff --git a/f b/f\nold mode 100644\nnew mode 100755\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+new\n";
+        let hunks = parse_diff_hunks(diff);
+        assert_eq!(
+            selected_patch(diff, &[&hunks[0]]).unwrap(),
+            b"diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-old\n+new\n"
         );
     }
 

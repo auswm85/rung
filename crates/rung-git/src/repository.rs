@@ -1140,6 +1140,18 @@ mod tests {
     }
 
     #[test]
+    fn test_absorb_refuses_pending_merge() {
+        let (_temp, repo) = init_test_repo();
+        let base = repo.inner().head().unwrap().peel_to_commit().unwrap().id();
+        let merge_head = repo.git_dir().join("MERGE_HEAD");
+        fs::write(&merge_head, format!("{base}\n")).unwrap();
+
+        let error = repo.create_fixup_commit(base, &[]).unwrap_err();
+        assert!(error.to_string().contains("cannot absorb during a merge"));
+        assert!(merge_head.exists());
+    }
+
+    #[test]
     fn test_current_branch() {
         let (_temp, repo) = init_test_repo();
         // Default branch after init
