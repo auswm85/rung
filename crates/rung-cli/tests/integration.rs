@@ -1019,6 +1019,109 @@ fn test_absorb_leaves_unmapped_lines_in_the_same_file_staged() {
     assert_eq!(fs::read_to_string(file).unwrap(), "Unstaged work\n");
 }
 
+/// A repo whose root commit adds `f.txt` (`l1`, `l2`, `l3`) and a stack branch
+/// `a` whose one commit changes `l2` to `A`.
+fn setup_absorb_root_line_repo() -> TempDir {
+    let temp = setup_git_repo();
+    let file = temp.path().join("f.txt");
+    fs::write(&file, "l1\nl2\nl3\n").unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    Command::new("git")
+        .args(["commit", "--amend", "--no-edit"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    rung().arg("init").current_dir(&temp).assert().success();
+    fs::write(&file, "l1\nA\nl3\n").unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    rung()
+        .args(["create", "a", "-m", "a: change"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    temp
+}
+
+fn stage(temp: &TempDir, contents: &str) {
+    fs::write(temp.path().join("f.txt"), contents).unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(temp)
+        .assert()
+        .success();
+}
+
+fn head_subject(temp: &TempDir) -> String {
+    let out = StdCommand::new("git")
+        .args(["show", "-s", "--format=%s", "HEAD"])
+        .current_dir(temp)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn test_absorb_does_not_fold_a_root_commit_line_into_a_stack_commit() {
+    let temp = setup_absorb_root_line_repo();
+    // One hunk: line 1 is the root commit's, line 2 the stack commit's.
+    stage(&temp, "X1\nA2\nl3\n");
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "f.txt (multiple commits touched these lines)",
+        ));
+    assert_eq!(head_subject(&temp), "a: change\n");
+    Command::new("git")
+        .args(["show", ":f.txt"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout("X1\nA2\nl3\n");
+}
+
+#[test]
+fn test_absorb_reports_a_root_commit_only_hunk_as_unmapped() {
+    let temp = setup_absorb_root_line_repo();
+    stage(&temp, "X1\nA\nl3\n");
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "f.txt (target commit already on base branch)",
+        ))
+        .stdout(predicate::str::contains("blame error").not());
+    assert_eq!(head_subject(&temp), "a: change\n");
+}
+
+#[test]
+fn test_absorb_maps_a_hunk_owned_only_by_a_stack_commit() {
+    let temp = setup_absorb_root_line_repo();
+    stage(&temp, "l1\nA2\nl3\n");
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Created 1 fixup commit(s)"));
+    assert_eq!(head_subject(&temp), "fixup! a: change\n");
+}
+
 #[test]
 fn test_absorb_blames_the_original_path_for_a_staged_rename() {
     let temp = setup_git_repo();

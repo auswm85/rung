@@ -90,13 +90,13 @@ impl Repository {
     pub fn blame_lines(&self, file_path: &str, start: u32, end: u32) -> Result<Vec<BlameResult>> {
         let workdir = self.workdir().ok_or(Error::NotARepository)?;
 
-        // Use -l for full commit hashes, -s for suppressing author/date
+        // Porcelain output gives every line's full commit hash, boundary
+        // (root) commits included, with the boundary marker on a line of its own.
         let line_range = format!("{start},{end}");
         let output = std::process::Command::new("git")
             .args([
                 "blame",
-                "-l",
-                "-s",
+                "--porcelain",
                 "-L",
                 &line_range,
                 "HEAD",
@@ -184,40 +184,19 @@ impl Repository {
         Ok(oid)
     }
 
-    /// Parse blame output into `BlameResult` items.
+    /// Parse `git blame --porcelain` output into `BlameResult` items, one per commit.
+    ///
+    /// Boundary commits (the repository's root commit, marked `^` in the default
+    /// format) are kept, so the planner can see that they own a line and reject it.
     fn parse_blame_output(&self, output: &str) -> Result<Vec<BlameResult>> {
         let mut results = Vec::new();
         let mut seen_commits = std::collections::HashSet::new();
 
-        for line in output.lines() {
-            // Format: <40-char-sha> <line-num> <content>
-            // Boundary commits start with '^': ^<39-char-sha> <line-num> <content>
-            // With -s flag, no author/date info
-
-            // Detect and skip boundary commits (start with ^) first
-            let (sha, is_boundary) = if line.starts_with('^') {
-                // Boundary commit: ^<39-char SHA> (40 chars total including ^)
-                if line.len() < 41 {
-                    continue;
-                }
-                (&line[1..41], true)
-            } else {
-                if line.len() < 40 {
-                    continue;
-                }
-                (&line[..40], false)
-            };
-
-            // Skip boundary commits - they're outside the blame range
-            if is_boundary {
-                continue;
-            }
-
+        for sha in output.lines().filter_map(porcelain_header_sha) {
             // Skip if we've already seen this commit
-            if seen_commits.contains(sha) {
+            if !seen_commits.insert(sha) {
                 continue;
             }
-            seen_commits.insert(sha.to_string());
 
             let oid = Oid::from_str(sha)
                 .map_err(|e| Error::Git2(git2::Error::from_str(&e.to_string())))?;
@@ -437,6 +416,20 @@ fn parse_diff_git_path(line: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The commit hash of a `git blame --porcelain` line-group header
+/// (`<sha> <orig-line> <final-line> [<count>]`), or `None` for any other line.
+///
+/// Content lines start with a tab, and header fields (`author`, `summary`,
+/// `boundary`, ...) start with a word, so only a header starts with a full hash.
+fn porcelain_header_sha(line: &str) -> Option<&str> {
+    let (sha, rest) = line.split_once(' ')?;
+    let is_hash = matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit());
+    let is_header = rest
+        .split(' ')
+        .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    (is_hash && is_header).then_some(sha)
+}
+
 /// Parse a hunk header line like "@@ -1,3 +1,4 @@" or "@@ -1 +1,2 @@"
 fn parse_hunk_header(line: &str) -> Option<((u32, u32), (u32, u32))> {
     // Strip @@ markers
@@ -478,6 +471,26 @@ mod tests {
         );
         assert_eq!(parse_hunk_header("@@ -1 +1,2 @@"), Some(((1, 1), (1, 2))));
         assert_eq!(parse_hunk_header("@@ -0,0 +1,5 @@"), Some(((0, 0), (1, 5))));
+    }
+
+    #[test]
+    fn test_porcelain_header_sha() {
+        let root = "858c9b2a4f0e5c2b1d3e4f5a6b7c8d9e0f1a2b3c";
+        let stack = "df7c4c44aa11bb22cc33dd44ee55ff6677889900";
+        let output = format!(
+            "{root} 1 1 1\nauthor A\nsummary root\nboundary\nfilename f.txt\n\tl1\n\
+             {stack} 2 2 1\nauthor A\nsummary a: change\nprevious {root} f.txt\n\
+             filename f.txt\n\tA\n{stack} 3 3\n\t{stack} 9 9\n"
+        );
+        let shas: Vec<&str> = output.lines().filter_map(porcelain_header_sha).collect();
+        // The boundary (root) commit is kept; a content line that looks like a
+        // header (it starts with a tab) is not.
+        assert_eq!(shas, [root, stack, stack]);
+        assert_eq!(
+            porcelain_header_sha(&format!("previous {root} f.txt")),
+            None
+        );
+        assert_eq!(porcelain_header_sha(&format!("^{} 1 1", &root[..39])), None);
     }
 
     #[test]
