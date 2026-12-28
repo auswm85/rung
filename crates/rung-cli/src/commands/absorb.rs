@@ -66,6 +66,7 @@ pub fn run(dry_run: bool, base: Option<&str>) -> Result<()> {
                 UnmapReason::CommitOnBaseBranch => {
                     "target commit already on base branch".to_string()
                 }
+                UnmapReason::ShallowBoundary => "owner unknown in a shallow clone".to_string(),
                 UnmapReason::BlameError(e) => format!("blame error: {e}"),
             };
             output::detail(&format!("  {} ({})", unmapped.hunk.file_path, reason));

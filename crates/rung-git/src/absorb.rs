@@ -36,6 +36,11 @@ pub struct BlameResult {
     pub commit: Oid,
     /// Short commit message (first line).
     pub message: String,
+    /// The commit is a shallow-clone boundary (listed in `.git/shallow`).
+    ///
+    /// Blame gives such a commit every line whose real owner was not fetched,
+    /// so it may not be the commit that last changed these lines.
+    pub shallow: bool,
 }
 
 impl Repository {
@@ -191,6 +196,7 @@ impl Repository {
     fn parse_blame_output(&self, output: &str) -> Result<Vec<BlameResult>> {
         let mut results = Vec::new();
         let mut seen_commits = std::collections::HashSet::new();
+        let shallow = self.shallow_commits()?;
 
         for sha in output.lines().filter_map(porcelain_header_sha) {
             // Skip if we've already seen this commit
@@ -214,10 +220,33 @@ impl Repository {
             results.push(BlameResult {
                 commit: oid,
                 message,
+                shallow: shallow.contains(&oid),
             });
         }
 
         Ok(results)
+    }
+
+    /// Commits listed in `.git/shallow`, the boundary of a shallow clone.
+    ///
+    /// Empty for a repository with complete history.
+    fn shallow_commits(&self) -> Result<std::collections::HashSet<Oid>> {
+        let path = self.inner().commondir().join("shallow");
+        let contents = match std::fs::read_to_string(path) {
+            Ok(contents) => contents,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(std::collections::HashSet::new());
+            }
+            Err(e) => return Err(e.into()),
+        };
+        contents
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                Oid::from_str(line).map_err(|e| Error::Git2(git2::Error::from_str(&e.to_string())))
+            })
+            .collect()
     }
 
     /// Check if a commit is an ancestor of another commit.

@@ -1122,6 +1122,95 @@ fn test_absorb_maps_a_hunk_owned_only_by_a_stack_commit() {
     assert_eq!(head_subject(&temp), "fixup! a: change\n");
 }
 
+/// Copy a directory tree (used to carry rung's state into a clone).
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn test_absorb_refuses_a_shallow_boundary_commit_as_target() {
+    // Stack `main` -> `a` -> `b`, where `b` changes `l3`.
+    let source = setup_absorb_root_line_repo();
+    stage(&source, "l1\nA\nB\n");
+    rung()
+        .args(["create", "b", "-m", "b: change"])
+        .current_dir(&source)
+        .assert()
+        .success();
+
+    // A depth-1 clone grafts every branch tip, so blame gives `b` the root
+    // commit's `l1` too, although `b` never touched it.
+    let clone = TempDir::new().unwrap();
+    let url = format!("file://{}", source.path().display());
+    Command::new("git")
+        .args([
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "--no-single-branch",
+            &url,
+            ".",
+        ])
+        .current_dir(&clone)
+        .assert()
+        .success();
+    for (key, value) in [
+        ("user.email", "test@example.com"),
+        ("user.name", "Test User"),
+        ("core.editor", "true"),
+    ] {
+        Command::new("git")
+            .args(["config", key, value])
+            .current_dir(&clone)
+            .assert()
+            .success();
+    }
+    for branch in ["main", "a"] {
+        Command::new("git")
+            .args(["branch", branch, &format!("origin/{branch}")])
+            .current_dir(&clone)
+            .assert()
+            .success();
+    }
+    copy_dir(
+        &source.path().join(".git").join("rung"),
+        &clone.path().join(".git").join("rung"),
+    );
+    assert!(clone.path().join(".git").join("shallow").exists());
+
+    fs::write(clone.path().join("f.txt"), "X1\nA\nB\n").unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(&clone)
+        .assert()
+        .success();
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&clone)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "f.txt (owner unknown in a shallow clone)",
+        ));
+    let out = StdCommand::new("git")
+        .args(["show", "-s", "--format=%s", "HEAD"])
+        .current_dir(&clone)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "b: change\n");
+}
+
 #[test]
 fn test_absorb_blames_the_original_path_for_a_staged_rename() {
     let temp = setup_git_repo();
