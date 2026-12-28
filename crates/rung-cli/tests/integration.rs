@@ -1019,6 +1019,198 @@ fn test_absorb_leaves_unmapped_lines_in_the_same_file_staged() {
     assert_eq!(fs::read_to_string(file).unwrap(), "Unstaged work\n");
 }
 
+/// A repo whose root commit adds `f.txt` (`l1`, `l2`, `l3`) and a stack branch
+/// `a` whose one commit changes `l2` to `A`.
+fn setup_absorb_root_line_repo() -> TempDir {
+    let temp = setup_git_repo();
+    let file = temp.path().join("f.txt");
+    fs::write(&file, "l1\nl2\nl3\n").unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    Command::new("git")
+        .args(["commit", "--amend", "--no-edit"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    rung().arg("init").current_dir(&temp).assert().success();
+    fs::write(&file, "l1\nA\nl3\n").unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    rung()
+        .args(["create", "a", "-m", "a: change"])
+        .current_dir(&temp)
+        .assert()
+        .success();
+    temp
+}
+
+fn stage(temp: &TempDir, contents: &str) {
+    fs::write(temp.path().join("f.txt"), contents).unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(temp)
+        .assert()
+        .success();
+}
+
+fn head_subject(temp: &TempDir) -> String {
+    let out = StdCommand::new("git")
+        .args(["show", "-s", "--format=%s", "HEAD"])
+        .current_dir(temp)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn test_absorb_does_not_fold_a_root_commit_line_into_a_stack_commit() {
+    let temp = setup_absorb_root_line_repo();
+    // One hunk: line 1 is the root commit's, line 2 the stack commit's.
+    stage(&temp, "X1\nA2\nl3\n");
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "f.txt (multiple commits touched these lines)",
+        ));
+    assert_eq!(head_subject(&temp), "a: change\n");
+    Command::new("git")
+        .args(["show", ":f.txt"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout("X1\nA2\nl3\n");
+}
+
+#[test]
+fn test_absorb_reports_a_root_commit_only_hunk_as_unmapped() {
+    let temp = setup_absorb_root_line_repo();
+    stage(&temp, "X1\nA\nl3\n");
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "f.txt (target commit already on base branch)",
+        ))
+        .stdout(predicate::str::contains("blame error").not());
+    assert_eq!(head_subject(&temp), "a: change\n");
+}
+
+#[test]
+fn test_absorb_maps_a_hunk_owned_only_by_a_stack_commit() {
+    let temp = setup_absorb_root_line_repo();
+    stage(&temp, "l1\nA2\nl3\n");
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Created 1 fixup commit(s)"));
+    assert_eq!(head_subject(&temp), "fixup! a: change\n");
+}
+
+/// Copy a directory tree (used to carry rung's state into a clone).
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn test_absorb_refuses_a_shallow_boundary_commit_as_target() {
+    // Stack `main` -> `a` -> `b`, where `b` changes `l3`.
+    let source = setup_absorb_root_line_repo();
+    stage(&source, "l1\nA\nB\n");
+    rung()
+        .args(["create", "b", "-m", "b: change"])
+        .current_dir(&source)
+        .assert()
+        .success();
+
+    // A depth-1 clone grafts every branch tip, so blame gives `b` the root
+    // commit's `l1` too, although `b` never touched it.
+    let clone = TempDir::new().unwrap();
+    let url = format!("file://{}", source.path().display());
+    Command::new("git")
+        .args([
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "--no-single-branch",
+            &url,
+            ".",
+        ])
+        .current_dir(&clone)
+        .assert()
+        .success();
+    for (key, value) in [
+        ("user.email", "test@example.com"),
+        ("user.name", "Test User"),
+        ("core.editor", "true"),
+    ] {
+        Command::new("git")
+            .args(["config", key, value])
+            .current_dir(&clone)
+            .assert()
+            .success();
+    }
+    for branch in ["main", "a"] {
+        Command::new("git")
+            .args(["branch", branch, &format!("origin/{branch}")])
+            .current_dir(&clone)
+            .assert()
+            .success();
+    }
+    copy_dir(
+        &source.path().join(".git").join("rung"),
+        &clone.path().join(".git").join("rung"),
+    );
+    assert!(clone.path().join(".git").join("shallow").exists());
+
+    fs::write(clone.path().join("f.txt"), "X1\nA\nB\n").unwrap();
+    Command::new("git")
+        .args(["add", "f.txt"])
+        .current_dir(&clone)
+        .assert()
+        .success();
+
+    rung()
+        .args(["absorb", "--base", "main"])
+        .current_dir(&clone)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "f.txt (owner unknown in a shallow clone)",
+        ));
+    let out = StdCommand::new("git")
+        .args(["show", "-s", "--format=%s", "HEAD"])
+        .current_dir(&clone)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "b: change\n");
+}
+
 #[test]
 fn test_absorb_blames_the_original_path_for_a_staged_rename() {
     let temp = setup_git_repo();

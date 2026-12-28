@@ -50,6 +50,8 @@ pub enum UnmapReason {
     CommitNotInStack,
     /// Target commit is already on the base branch.
     CommitOnBaseBranch,
+    /// Target commit is a shallow-clone boundary, so the real owner is unknown.
+    ShallowBoundary,
     /// Blame query failed.
     BlameError(String),
 }
@@ -62,6 +64,7 @@ impl std::fmt::Display for UnmapReason {
             Self::MultipleCommits => write!(f, "lines touched by multiple commits"),
             Self::CommitNotInStack => write!(f, "target commit not in stack"),
             Self::CommitOnBaseBranch => write!(f, "target commit already on base branch"),
+            Self::ShallowBoundary => write!(f, "owner unknown in a shallow clone"),
             Self::BlameError(e) => write!(f, "blame error: {e}"),
         }
     }
@@ -182,6 +185,16 @@ where
         }
 
         let target = &blame_result[0];
+
+        // In a shallow clone, blame gives the boundary commit every line whose
+        // real owner was not fetched, so that commit is not a safe target.
+        if target.shallow {
+            unmapped.push(UnmappedHunk {
+                hunk,
+                reason: UnmapReason::ShallowBoundary,
+            });
+            continue;
+        }
 
         // Validate target is in rebaseable range
         if !rebaseable_commits.contains(&target.commit) {
@@ -590,6 +603,10 @@ mod tests {
             "target commit already on base branch"
         );
         assert_eq!(
+            UnmapReason::ShallowBoundary.to_string(),
+            "owner unknown in a shallow clone"
+        );
+        assert_eq!(
             UnmapReason::BlameError("test".to_string()).to_string(),
             "blame error: test"
         );
@@ -670,6 +687,7 @@ mod tests {
             vec![BlameResult {
                 commit: target_commit,
                 message: "Add feature".to_string(),
+                shallow: false,
             }],
         );
 
@@ -711,10 +729,12 @@ mod tests {
                 BlameResult {
                     commit: commit1,
                     message: "First commit".to_string(),
+                    shallow: false,
                 },
                 BlameResult {
                     commit: commit2,
                     message: "Second commit".to_string(),
+                    shallow: false,
                 },
             ],
         );
@@ -754,6 +774,7 @@ mod tests {
             vec![BlameResult {
                 commit: target_commit,
                 message: "Old commit".to_string(),
+                shallow: false,
             }],
         );
 
@@ -793,6 +814,7 @@ mod tests {
             vec![BlameResult {
                 commit: target_commit,
                 message: "Base commit".to_string(),
+                shallow: false,
             }],
         );
         // Mark target as ancestor of base (on base branch)
@@ -806,6 +828,89 @@ mod tests {
         assert!(plan.actions.is_empty());
         assert_eq!(plan.unmapped.len(), 1);
         assert_eq!(plan.unmapped[0].reason, UnmapReason::CommitOnBaseBranch);
+    }
+
+    #[test]
+    fn test_create_plan_shallow_boundary_unmapped() {
+        let target_commit = test_oid(3);
+
+        let mut repo = MockRepo::default();
+        repo.hunks = vec![Hunk {
+            file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
+            old_start: 10,
+            old_lines: 5,
+            new_start: 10,
+            new_lines: 7,
+            content: String::new(),
+            is_new_file: false,
+        }];
+        repo.branch_commits.insert("main".to_string(), test_oid(1));
+        repo.branch_commits
+            .insert("origin/main".to_string(), test_oid(1));
+        repo.branch_commits
+            .insert("feature".to_string(), test_oid(2));
+        // The boundary commit is in the stack, so only its shallow flag stops it.
+        repo.commits_between = vec![target_commit];
+        repo.blame_results.insert(
+            "src/lib.rs".to_string(),
+            vec![BlameResult {
+                commit: target_commit,
+                message: "Add feature".to_string(),
+                shallow: true,
+            }],
+        );
+
+        let state = MockState::default();
+
+        let plan = create_absorb_plan(&repo, &state, "main").unwrap();
+
+        assert!(plan.actions.is_empty());
+        assert_eq!(plan.unmapped.len(), 1);
+        assert_eq!(plan.unmapped[0].reason, UnmapReason::ShallowBoundary);
+    }
+
+    #[test]
+    fn test_create_plan_shallow_boundary_with_another_owner_is_multiple_commits() {
+        let mut repo = MockRepo::default();
+        repo.hunks = vec![Hunk {
+            file_path: "src/lib.rs".to_string(),
+            old_file_path: None,
+            old_start: 10,
+            old_lines: 5,
+            new_start: 10,
+            new_lines: 7,
+            content: String::new(),
+            is_new_file: false,
+        }];
+        repo.branch_commits.insert("main".to_string(), test_oid(1));
+        repo.branch_commits
+            .insert("origin/main".to_string(), test_oid(1));
+        repo.branch_commits
+            .insert("feature".to_string(), test_oid(2));
+        repo.commits_between = vec![test_oid(3), test_oid(4)];
+        repo.blame_results.insert(
+            "src/lib.rs".to_string(),
+            vec![
+                BlameResult {
+                    commit: test_oid(3),
+                    message: "Boundary".to_string(),
+                    shallow: true,
+                },
+                BlameResult {
+                    commit: test_oid(4),
+                    message: "Stack commit".to_string(),
+                    shallow: false,
+                },
+            ],
+        );
+
+        let state = MockState::default();
+
+        let plan = create_absorb_plan(&repo, &state, "main").unwrap();
+
+        assert!(plan.actions.is_empty());
+        assert_eq!(plan.unmapped[0].reason, UnmapReason::MultipleCommits);
     }
 
     #[test]
@@ -901,6 +1006,7 @@ mod tests {
             vec![BlameResult {
                 commit: target_commit,
                 message: "Target commit".to_string(),
+                shallow: false,
             }],
         );
 
