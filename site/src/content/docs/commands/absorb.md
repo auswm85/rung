@@ -123,8 +123,9 @@ $ rung absorb
 | target commit not in stack           | The blamed commit is not between base and HEAD            |
 | target commit already on base branch | The blamed commit is already merged                       |
 | blame error                          | Git blame failed for this file/range                      |
+| owner unknown in a shallow clone     | The blamed commit is a shallow-clone boundary             |
 
-After absorb runs, `git diff --cached` shows exactly what was not absorbed. Commit those changes normally, or unstage them, before running `git rebase -i --autosquash`.
+After absorb runs, `git diff --cached` shows exactly what was not absorbed. Commit or stash them before running `git rebase -i --autosquash`.
 
 ## Limitations
 

@@ -30,8 +30,7 @@ a plain `git rebase`, which can conflict once a parent's commits are rewritten.
 1. `rung absorb --base <parent-branch> --dry-run`. Continue only if it reports
    a single target commit. Otherwise stage fewer changes, or commit normally.
 2. `rung absorb --base <parent-branch>`. Hunks it could not absorb stay staged;
-   `git diff --cached` shows them. Commit them normally or unstage them before
-   the rebase.
+   `git diff --cached` shows them. Commit or stash them before the rebase.
 3. `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <parent-branch>`
 4. If the branch was already pushed, `rung submit --force` (see below).
 
