@@ -1929,6 +1929,14 @@ fn test_sync_multi_branch_stack() {
         .assert()
         .success();
 
+    // One pass is enough: nothing is left for a second sync
+    rung()
+        .args(["sync", "--base", "main"])
+        .current_dir(&temp)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Stack is already up-to-date"));
+
     // Verify both branches are still in stack
     rung()
         .arg("status")
