@@ -233,10 +233,14 @@ impl GitOps for MockGitOps {
     fn predict_rebase_conflicts(
         &self,
         _branch: &str,
-        _onto: Oid,
-    ) -> GitResult<Vec<rung_git::ConflictPrediction>> {
+        _upstream: Oid,
+        onto: Oid,
+    ) -> GitResult<rung_git::RebasePrediction> {
         // Return empty by default - no predicted conflicts
-        Ok(vec![])
+        Ok(rung_git::RebasePrediction {
+            conflicts: vec![],
+            result: onto,
+        })
     }
 
     fn rebase_abort(&self) -> GitResult<()> {

@@ -8,13 +8,14 @@ use super::types::{
     BranchConflictPrediction, CommitConflictPrediction, SyncConflictPrediction, SyncPlan,
 };
 use crate::error::Result;
-use rung_git::GitOps;
+use rung_git::{GitOps, Oid};
+use std::collections::HashMap;
 
 /// Predict conflicts for a sync plan.
 ///
 /// Analyzes each branch in the sync plan and predicts which commits would
-/// conflict when rebased onto their new base. This allows users to see
-/// potential conflicts before starting a sync operation.
+/// conflict when rebased onto where their parent will be after its own rebase.
+/// This allows users to see potential conflicts before starting a sync operation.
 ///
 /// # Arguments
 /// * `repo` - Git repository operations
@@ -31,22 +32,23 @@ pub fn predict_sync_conflicts(
     plan: &SyncPlan,
 ) -> Result<SyncConflictPrediction> {
     let mut predictions = SyncConflictPrediction::default();
+    let mut simulated: HashMap<&str, Oid> = HashMap::new();
 
     for action in &plan.branches {
-        // Parse the target commit OID
-        let onto_oid = rung_git::Oid::from_str(&action.new_base).map_err(|e| {
-            crate::error::Error::SyncFailed(format!(
-                "invalid commit '{}' for branch '{}': {e}",
-                action.new_base, action.branch
-            ))
-        })?;
+        let upstream = parse_commit(&action.old_base, &action.branch)?;
+        let onto = match simulated.get(action.parent_branch.as_str()) {
+            Some(parent_result) => *parent_result,
+            None => parse_commit(&action.new_base, &action.branch)?,
+        };
 
         // Predict conflicts for this branch
-        let git_predictions = repo.predict_rebase_conflicts(&action.branch, onto_oid)?;
+        let prediction = repo.predict_rebase_conflicts(&action.branch, upstream, onto)?;
+        simulated.insert(&action.branch, prediction.result);
 
         // Only include branches that have conflicts
-        if !git_predictions.is_empty() {
-            let conflicts: Vec<CommitConflictPrediction> = git_predictions
+        if !prediction.conflicts.is_empty() {
+            let conflicts: Vec<CommitConflictPrediction> = prediction
+                .conflicts
                 .into_iter()
                 .map(|p| CommitConflictPrediction {
                     commit_hash: p.commit.to_string()[..7.min(p.commit.to_string().len())]
@@ -65,6 +67,14 @@ pub fn predict_sync_conflicts(
     }
 
     Ok(predictions)
+}
+
+fn parse_commit(sha: &str, branch: &str) -> Result<Oid> {
+    Oid::from_str(sha).map_err(|e| {
+        crate::error::Error::SyncFailed(format!(
+            "invalid commit '{sha}' for branch '{branch}': {e}"
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -211,9 +221,13 @@ mod tests {
         fn predict_rebase_conflicts(
             &self,
             branch: &str,
-            _onto: rung_git::Oid,
-        ) -> rung_git::Result<Vec<rung_git::ConflictPrediction>> {
-            Ok(self.predictions.get(branch).cloned().unwrap_or_default())
+            _upstream: rung_git::Oid,
+            onto: rung_git::Oid,
+        ) -> rung_git::Result<rung_git::RebasePrediction> {
+            Ok(rung_git::RebasePrediction {
+                conflicts: self.predictions.get(branch).cloned().unwrap_or_default(),
+                result: onto,
+            })
         }
 
         fn rebase_abort(&self) -> rung_git::Result<()> {
@@ -339,7 +353,7 @@ mod tests {
                 },
                 SyncAction {
                     branch: "feature-c".to_string(), // No conflicts for this one
-                    old_base: "ghi9012".to_string(),
+                    old_base: "abc9012".to_string(),
                     new_base: "0000000000000000000000000000000000000000".to_string(),
                     parent_branch: "main".to_string(),
                 },

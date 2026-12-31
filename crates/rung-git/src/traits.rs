@@ -7,7 +7,7 @@ use std::path::Path;
 
 use git2::Oid;
 
-use crate::{BlameResult, ConflictPrediction, Hunk, RemoteDivergence, Result};
+use crate::{BlameResult, Hunk, RebasePrediction, RemoteDivergence, Result};
 
 /// Trait for git repository operations.
 ///
@@ -106,11 +106,13 @@ pub trait GitOps {
     /// Get files with conflicts during a rebase.
     fn conflicting_files(&self) -> Result<Vec<String>>;
 
-    /// Predict conflicts that would occur when rebasing a branch onto a target.
-    ///
-    /// Returns a list of commits that would cause conflicts along with the
-    /// conflicting files. An empty list means no conflicts are predicted.
-    fn predict_rebase_conflicts(&self, branch: &str, onto: Oid) -> Result<Vec<ConflictPrediction>>;
+    /// Predict the outcome of replaying `upstream..branch` onto a commit.
+    fn predict_rebase_conflicts(
+        &self,
+        branch: &str,
+        upstream: Oid,
+        onto: Oid,
+    ) -> Result<RebasePrediction>;
 
     /// Abort a rebase in progress.
     fn rebase_abort(&self) -> Result<()>;

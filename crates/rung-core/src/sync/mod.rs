@@ -987,6 +987,44 @@ mod tests {
         fx.assert_stacked(3);
     }
 
+    #[test]
+    fn test_continue_sync_keeps_child_rebased_by_hand() {
+        let fx = StackFixture::new(&[("feature-a", "shared.txt"), ("feature-b", "b.txt")]);
+        let old_a = fx.repo.branch_commit("feature-a").unwrap();
+        fx.commit_on(&fx.main, "shared.txt", "main\n", "Main edits shared");
+        fx.commit_on(
+            &fx.main,
+            "shared.txt",
+            "main 2\n",
+            "Main edits shared again",
+        );
+        assert!(matches!(fx.sync(), SyncResult::Paused { .. }));
+
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(fx.temp.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed: {out:?}");
+        };
+        fs::write(fx.temp.path().join("shared.txt"), "resolved\n").unwrap();
+        git(&["add", "shared.txt"]);
+        git(&["rebase", "--continue"]);
+        git(&["checkout", "feature-b"]);
+        git(&["rebase", "--onto", "feature-a", &old_a.to_string()]);
+        let by_hand = fx.repo.branch_commit("feature-b").unwrap();
+
+        let repo = rung_git::Repository::open(fx.temp.path()).unwrap();
+        let result = continue_sync(&repo, &fx.state).unwrap();
+        assert!(
+            matches!(result, SyncResult::Complete { .. }),
+            "expected Complete, got {result:?}"
+        );
+        assert_eq!(repo.branch_commit("feature-b").unwrap(), by_hand);
+        fx.assert_stacked(2);
+    }
+
     /// Predicted conflicts as (branch, parent, commit summaries, files).
     fn predicted(fx: &StackFixture) -> Vec<(String, String, Vec<String>, Vec<String>)> {
         predict_sync_conflicts(&fx.repo, &fx.plan())

@@ -35,11 +35,12 @@ pub struct SyncPlan {
 pub struct SyncAction {
     /// Branch to rebase.
     pub branch: String,
-    /// Current base commit (will be replaced).
+    /// Merge base of the branch and its parent when the plan was made.
     pub old_base: String,
-    /// New base commit (parent's new tip).
+    /// Parent's tip when the plan was made. If the parent is itself in the plan,
+    /// the branch is rebased onto the parent's tip after its rebase instead.
     pub new_base: String,
-    /// Parent branch name (for display purposes).
+    /// Parent branch name.
     pub parent_branch: String,
 }
 

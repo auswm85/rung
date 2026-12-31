@@ -407,9 +407,10 @@ mod tests {
         fn predict_rebase_conflicts(
             &self,
             _branch: &str,
+            _upstream: Oid,
             _onto: Oid,
-        ) -> rung_git::Result<Vec<rung_git::ConflictPrediction>> {
-            Ok(vec![])
+        ) -> rung_git::Result<rung_git::RebasePrediction> {
+            unimplemented!()
         }
         fn rebase_abort(&self) -> rung_git::Result<()> {
             unimplemented!()
