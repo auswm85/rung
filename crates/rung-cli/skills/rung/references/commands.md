@@ -28,10 +28,9 @@ editor. Use this only on a branch with no children in the stack (no branch in
 a plain `git rebase`, which can conflict once a parent's commits are rewritten.
 
 1. `rung absorb --base <parent-branch> --dry-run`. Continue only if it reports
-   no hunks that "could not be absorbed" and a single target commit. Absorb
-   commits the whole index into one fixup, so an unmapped hunk would be folded
-   into the wrong commit. Otherwise unstage those hunks, or commit normally.
-2. `rung absorb --base <parent-branch>`
+   a single target commit. Otherwise stage fewer changes, or commit normally.
+2. `rung absorb --base <parent-branch>`. Hunks it could not absorb stay staged;
+   `git diff --cached` shows them. Commit or stash them before the rebase.
 3. `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <parent-branch>`
 4. If the branch was already pushed, `rung submit --force` (see below).
 
