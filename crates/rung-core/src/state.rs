@@ -346,8 +346,7 @@ impl State {
         fs::create_dir_all(&backup_dir)?;
 
         for (branch_name, commit_sha) in branches {
-            let safe_name = branch_name.replace('/', "-");
-            fs::write(backup_dir.join(safe_name), commit_sha)?;
+            fs::write(backup_dir.join(encode_ref_name(branch_name)), commit_sha)?;
         }
 
         Ok(backup_id)
@@ -395,14 +394,12 @@ impl State {
         for entry in fs::read_dir(&backup_dir)? {
             let entry = entry?;
             if entry.path().is_file() {
-                let name = entry
-                    .file_name()
-                    .to_str()
-                    .ok_or_else(|| Error::StateParseError {
+                let file_name = entry.file_name();
+                let name =
+                    decode_ref_name(file_name.to_str().ok_or_else(|| Error::StateParseError {
                         file: entry.path(),
                         message: "invalid filename".into(),
-                    })?
-                    .replace('-', "/");
+                    })?);
                 let sha = fs::read_to_string(entry.path())?.trim().to_string();
                 refs.push((name, sha));
             }
@@ -894,6 +891,15 @@ impl FoldState {
     }
 }
 
+/// Encode a branch name as a single file name that `decode_ref_name` can reverse.
+fn encode_ref_name(name: &str) -> String {
+    name.replace('%', "%25").replace('/', "%2F")
+}
+
+fn decode_ref_name(file_name: &str) -> String {
+    file_name.replace("%2F", "/").replace("%25", "%")
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -929,6 +935,30 @@ mod tests {
 
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded.branches[0].name, "feature/test");
+    }
+
+    #[test]
+    fn test_backup_round_trips_branch_names() {
+        let temp = TempDir::new().unwrap();
+        fs::create_dir(temp.path().join(".git")).unwrap();
+        let state = State::new(temp.path()).unwrap();
+        state.init().unwrap();
+
+        let branches = [
+            ("feat-a", "1"),
+            ("feat/a", "2"),
+            ("user/fix-b", "3"),
+            ("odd%2Fname", "4"),
+        ];
+        let backup_id = state.create_backup(&branches).unwrap();
+
+        let mut loaded = state.load_backup(&backup_id).unwrap();
+        loaded.sort_by(|a, b| a.1.cmp(&b.1));
+        let loaded: Vec<_> = loaded
+            .iter()
+            .map(|(name, sha)| (name.as_str(), sha.as_str()))
+            .collect();
+        assert_eq!(loaded, branches);
     }
 
     #[test]
