@@ -217,7 +217,7 @@ impl Repository {
 
         let names: Vec<String> = branches
             .filter_map(std::result::Result::ok)
-            .filter_map(|(b, _)| b.name().ok().flatten().map(String::from))
+            .filter_map(|(b, _)| b.name().ok().map(String::from))
             .collect();
 
         Ok(names)
