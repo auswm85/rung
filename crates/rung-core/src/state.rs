@@ -1,6 +1,6 @@
 //! State persistence for .git/rung/ directory.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -26,6 +26,7 @@ impl State {
     const SPLIT_STATE_FILE: &'static str = "split_state";
     const FOLD_STATE_FILE: &'static str = "fold_state";
     const REFS_DIR: &'static str = "refs";
+    const BACKUP_FILE: &'static str = "refs.json";
 
     /// Create a new State instance for the given repository.
     ///
@@ -345,9 +346,9 @@ impl State {
         let backup_dir = self.refs_dir().join(&backup_id);
         fs::create_dir_all(&backup_dir)?;
 
-        for (branch_name, commit_sha) in branches {
-            fs::write(backup_dir.join(encode_ref_name(branch_name)), commit_sha)?;
-        }
+        let refs: BTreeMap<_, _> = branches.iter().copied().collect();
+        let content = serde_json::to_string_pretty(&refs)?;
+        fs::write(backup_dir.join(Self::BACKUP_FILE), content)?;
 
         Ok(backup_id)
     }
@@ -390,16 +391,30 @@ impl State {
             return Err(Error::NoBackupFound);
         }
 
+        let backup_file = backup_dir.join(Self::BACKUP_FILE);
+        if backup_file.exists() {
+            let content = fs::read_to_string(&backup_file)?;
+            let refs: BTreeMap<String, String> =
+                serde_json::from_str(&content).map_err(|e| Error::StateParseError {
+                    file: backup_file,
+                    message: e.to_string(),
+                })?;
+            return Ok(refs.into_iter().collect());
+        }
+
+        // Up to v1.0.1, a backup was one file per branch, named with `/` as `-`.
         let mut refs = vec![];
         for entry in fs::read_dir(&backup_dir)? {
             let entry = entry?;
             if entry.path().is_file() {
-                let file_name = entry.file_name();
-                let name =
-                    decode_ref_name(file_name.to_str().ok_or_else(|| Error::StateParseError {
+                let name = entry
+                    .file_name()
+                    .to_str()
+                    .ok_or_else(|| Error::StateParseError {
                         file: entry.path(),
                         message: "invalid filename".into(),
-                    })?);
+                    })?
+                    .replace('-', "/");
                 let sha = fs::read_to_string(entry.path())?.trim().to_string();
                 refs.push((name, sha));
             }
@@ -891,15 +906,6 @@ impl FoldState {
     }
 }
 
-/// Encode a branch name as a single file name that `decode_ref_name` can reverse.
-fn encode_ref_name(name: &str) -> String {
-    name.replace('%', "%25").replace('/', "%2F")
-}
-
-fn decode_ref_name(file_name: &str) -> String {
-    file_name.replace("%2F", "/").replace("%25", "%")
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -939,16 +945,15 @@ mod tests {
 
     #[test]
     fn test_backup_round_trips_branch_names() {
-        let temp = TempDir::new().unwrap();
-        fs::create_dir(temp.path().join(".git")).unwrap();
-        let state = State::new(temp.path()).unwrap();
+        let (_temp, state) = setup_test_repo();
         state.init().unwrap();
 
+        let longer_than_a_file_name = format!("{}/{}", "a".repeat(200), "b".repeat(200));
         let branches = [
             ("feat-a", "1"),
             ("feat/a", "2"),
             ("user/fix-b", "3"),
-            ("odd%2Fname", "4"),
+            (longer_than_a_file_name.as_str(), "4"),
         ];
         let backup_id = state.create_backup(&branches).unwrap();
 
@@ -959,6 +964,19 @@ mod tests {
             .map(|(name, sha)| (name.as_str(), sha.as_str()))
             .collect();
         assert_eq!(loaded, branches);
+    }
+
+    #[test]
+    fn test_load_backup_written_by_older_version() {
+        let (temp, state) = setup_test_repo();
+        state.init().unwrap();
+        let backup_dir = temp.path().join(".git/rung/refs/1704067200");
+        fs::create_dir_all(&backup_dir).unwrap();
+        fs::write(backup_dir.join("feature-a"), "abc123\n").unwrap();
+
+        let loaded = state.load_backup("1704067200").unwrap();
+
+        assert_eq!(loaded, [("feature/a".to_string(), "abc123".to_string())]);
     }
 
     #[test]

@@ -283,11 +283,19 @@ auto_sync = false
 ```
 .git/rung/refs/
 └── 1704067200/
-    ├── feature-auth          # Contains: abc123def456...
-    └── feature-auth-ui       # Contains: 789xyz012abc...
+    └── refs.json
 ```
 
-Each file contains the commit SHA that branch pointed to before sync. Simple text files, one hash per file.
+`refs.json` maps each branch to the commit SHA it pointed to before the sync:
+
+```json
+{
+  "feature/auth": "abc123def456...",
+  "feature/auth-ui": "789xyz012abc..."
+}
+```
+
+Versions up to v1.0.1 wrote one file per branch, named with `/` replaced by `-`. `load_backup` still reads that layout.
 
 **Why `.git/rung/` over `.git/config`:**
 

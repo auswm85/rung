@@ -49,12 +49,20 @@ Rung stores backups in `.git/rung/refs/`:
 ```
 .git/rung/refs/
 └── 1704067200/
-    ├── feat-add-user-model      # Contains: abc1234...
-    ├── feat-add-user-api        # Contains: def5678...
-    └── feat-add-user-tests      # Contains: ghi9012...
+    └── refs.json
 ```
 
-Each file contains the commit SHA that branch pointed to before sync.
+`refs.json` maps each branch to the commit it pointed to before the sync _(v1.1.0+)_:
+
+```json
+{
+  "feat-add-user-api": "def5678...",
+  "feat-add-user-model": "abc1234...",
+  "feat-add-user-tests": "ghi9012..."
+}
+```
+
+Earlier versions wrote one file per branch. Rung still reads those backups.
 
 ## Limitations
 
