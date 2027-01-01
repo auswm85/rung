@@ -283,10 +283,10 @@ auto_sync = false
 ```
 .git/rung/refs/
 └── 1704067200/
-    └── refs.json
+    └── .refs.json
 ```
 
-`refs.json` maps each branch to the commit SHA it pointed to before the sync:
+`.refs.json` maps each branch to the commit SHA it pointed to before the sync:
 
 ```json
 {

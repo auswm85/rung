@@ -26,7 +26,8 @@ impl State {
     const SPLIT_STATE_FILE: &'static str = "split_state";
     const FOLD_STATE_FILE: &'static str = "fold_state";
     const REFS_DIR: &'static str = "refs";
-    const BACKUP_FILE: &'static str = "refs.json";
+    // Older backups used branch names as file names, and no branch name can start with `.`.
+    const BACKUP_FILE: &'static str = ".refs.json";
 
     /// Create a new State instance for the given repository.
     ///
@@ -973,10 +974,18 @@ mod tests {
         let backup_dir = temp.path().join(".git/rung/refs/1704067200");
         fs::create_dir_all(&backup_dir).unwrap();
         fs::write(backup_dir.join("feature-a"), "abc123\n").unwrap();
+        fs::write(backup_dir.join("refs.json"), "def456\n").unwrap();
 
-        let loaded = state.load_backup("1704067200").unwrap();
+        let mut loaded = state.load_backup("1704067200").unwrap();
+        loaded.sort();
 
-        assert_eq!(loaded, [("feature/a".to_string(), "abc123".to_string())]);
+        assert_eq!(
+            loaded,
+            [
+                ("feature/a".to_string(), "abc123".to_string()),
+                ("refs.json".to_string(), "def456".to_string()),
+            ]
+        );
     }
 
     #[test]

@@ -374,7 +374,7 @@ You can examine rung's state files directly:
 cat .git/rung/stack.json | jq .
 
 # Backup refs
-cat .git/rung/refs/*/refs.json | jq .
+cat .git/rung/refs/*/.refs.json | jq .
 
 # Sync state (only exists during conflicts)
 cat .git/rung/sync_state.json | jq .

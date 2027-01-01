@@ -49,10 +49,10 @@ Rung stores backups in `.git/rung/refs/`:
 ```
 .git/rung/refs/
 └── 1704067200/
-    └── refs.json
+    └── .refs.json
 ```
 
-`refs.json` maps each branch to the commit it pointed to before the sync _(v1.1.0+)_:
+`.refs.json` maps each branch to the commit it pointed to before the sync _(v1.1.0+)_:
 
 ```json
 {
