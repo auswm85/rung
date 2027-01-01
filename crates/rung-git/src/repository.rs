@@ -21,6 +21,15 @@ pub struct ConflictPrediction {
     pub conflicting_files: Vec<String>,
 }
 
+/// Outcome of simulating a rebase without touching any refs or files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RebasePrediction {
+    /// Commits that would conflict, oldest first. Empty means a clean rebase.
+    pub conflicts: Vec<ConflictPrediction>,
+    /// Commit with the content the branch would end up with, usable as `onto` for its children.
+    pub result: Oid,
+}
+
 /// Divergence state between a local branch and its tracking remote (upstream, falls back to origin).
 ///
 /// This is distinct from `BranchState::Diverged` which tracks divergence from the
@@ -580,7 +589,7 @@ impl Repository {
         Ok(conflicts)
     }
 
-    /// Predict conflicts that would occur when rebasing a branch onto a target.
+    /// Predict the outcome of replaying `upstream..branch` onto a target.
     ///
     /// This simulates the rebase by using `git merge-tree` to check if each
     /// commit would conflict when applied to the target. Unlike an actual rebase,
@@ -588,31 +597,22 @@ impl Repository {
     ///
     /// # Arguments
     /// * `branch` - The branch to check for conflicts
-    /// * `onto` - The target commit to rebase onto
-    ///
-    /// # Returns
-    /// A list of commits that would cause conflicts, along with the conflicting files.
-    /// An empty list means no conflicts are predicted.
+    /// * `upstream` - Commits reachable from here are not replayed
+    /// * `onto` - The commit to replay onto
     ///
     /// # Errors
     /// Returns error if git operations fail.
     pub fn predict_rebase_conflicts(
         &self,
         branch: &str,
+        upstream: Oid,
         onto: Oid,
-    ) -> Result<Vec<ConflictPrediction>> {
+    ) -> Result<RebasePrediction> {
         let workdir = self.workdir().ok_or(Error::NotARepository)?;
         let branch_commit = self.branch_commit(branch)?;
-        let merge_base = self.merge_base(branch_commit, onto)?;
+        let commits = self.commits_between(upstream, branch_commit)?;
 
-        // Get commits to replay (in reverse order: oldest first)
-        let commits = self.commits_between(merge_base, branch_commit)?;
-
-        if commits.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let mut predictions = Vec::new();
+        let mut conflicts = Vec::new();
 
         // Track the current base for each simulated cherry-pick
         let mut current_base = onto;
@@ -694,7 +694,7 @@ impl Repository {
                     .unwrap_or_default()
                     .to_string();
 
-                predictions.push(ConflictPrediction {
+                conflicts.push(ConflictPrediction {
                     commit: *commit_oid,
                     commit_summary: summary,
                     conflicting_files,
@@ -704,10 +704,21 @@ impl Repository {
             // Update base for next commit simulation.
             // Use the synthetic tree from merge-tree output for proper conflict chaining.
             // This simulates applying each commit on top of the previous result.
-            current_base = result_tree;
+            // git before 2.45 only accepts commits here, so wrap the tree in an unreferenced one.
+            current_base = self.inner.commit(
+                None,
+                &commit.author(),
+                &commit.committer(),
+                "rung: simulated rebase",
+                &self.inner.find_tree(result_tree)?,
+                &[],
+            )?;
         }
 
-        Ok(predictions)
+        Ok(RebasePrediction {
+            conflicts,
+            result: current_base,
+        })
     }
 
     /// Abort an in-progress rebase.
@@ -1066,8 +1077,13 @@ impl GitOps for Repository {
         Self::conflicting_files(self)
     }
 
-    fn predict_rebase_conflicts(&self, branch: &str, onto: Oid) -> Result<Vec<ConflictPrediction>> {
-        Self::predict_rebase_conflicts(self, branch, onto)
+    fn predict_rebase_conflicts(
+        &self,
+        branch: &str,
+        upstream: Oid,
+        onto: Oid,
+    ) -> Result<RebasePrediction> {
+        Self::predict_rebase_conflicts(self, branch, upstream, onto)
     }
 
     fn rebase_abort(&self) -> Result<()> {
@@ -1341,7 +1357,10 @@ mod tests {
         let main_tip = repo.branch_commit(&main_branch).unwrap();
 
         // Predict conflicts - should be empty (different files)
-        let predictions = repo.predict_rebase_conflicts("feature", main_tip).unwrap();
+        let predictions = repo
+            .predict_rebase_conflicts("feature", main_tip, main_tip)
+            .unwrap()
+            .conflicts;
         assert!(predictions.is_empty(), "Expected no conflicts");
     }
 
@@ -1392,7 +1411,10 @@ mod tests {
         assert_eq!(commits.len(), 1, "Should have 1 commit to replay");
 
         // Predict conflicts - should detect conflict in shared.txt
-        let predictions = repo.predict_rebase_conflicts("feature", main_tip).unwrap();
+        let predictions = repo
+            .predict_rebase_conflicts("feature", base_commit, main_tip)
+            .unwrap()
+            .conflicts;
         assert!(
             !predictions.is_empty(),
             "Expected conflicts, got {predictions:?}"
@@ -1459,7 +1481,10 @@ mod tests {
         let main_tip = repo.branch_commit(&main_branch).unwrap();
 
         // Predict conflicts
-        let predictions = repo.predict_rebase_conflicts("feature", main_tip).unwrap();
+        let predictions = repo
+            .predict_rebase_conflicts("feature", base_commit, main_tip)
+            .unwrap()
+            .conflicts;
 
         // Should have at least one conflict (first commit modifies same line as main)
         assert!(
@@ -1481,7 +1506,10 @@ mod tests {
 
         // Feature is already at main's tip, so no commits to rebase
         let main_tip = repo.branch_commit(&main_branch).unwrap();
-        let predictions = repo.predict_rebase_conflicts("feature", main_tip).unwrap();
+        let predictions = repo
+            .predict_rebase_conflicts("feature", main_tip, main_tip)
+            .unwrap()
+            .conflicts;
         assert!(
             predictions.is_empty(),
             "Already synced should have no predictions"
@@ -1549,7 +1577,10 @@ mod tests {
         let main_tip = repo.branch_commit(&main_branch).unwrap();
 
         // Predict conflicts
-        let predictions = repo.predict_rebase_conflicts("feature", main_tip).unwrap();
+        let predictions = repo
+            .predict_rebase_conflicts("feature", base_commit, main_tip)
+            .unwrap()
+            .conflicts;
 
         // Key assertion: Only ONE commit should conflict (the second one that modifies shared.txt)
         // The first commit adding feature_only.txt should rebase cleanly.
@@ -1935,7 +1966,12 @@ mod tests {
         assert_eq!(g.merge_base(tip, tip).unwrap(), tip);
         assert_eq!(g.count_commits_between(tip, tip).unwrap(), 0);
         assert!(g.commits_between(tip, tip).unwrap().is_empty());
-        assert!(g.predict_rebase_conflicts(&branch, tip).unwrap().is_empty());
+        assert!(
+            g.predict_rebase_conflicts(&branch, tip, tip)
+                .unwrap()
+                .conflicts
+                .is_empty()
+        );
         assert!(g.detect_default_branch().is_none());
 
         // Mutating delegations.

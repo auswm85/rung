@@ -1,10 +1,42 @@
 use super::types::{SyncPlan, SyncResult};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::state::SyncState;
 use crate::traits::StateStore;
+use rung_git::Oid;
+
+/// Rebase the checked-out branch onto its parent's current tip.
+///
+/// A parent in `backup` is part of this sync, so its tip may have been rewritten
+/// since. Only commits after its old tip belong to the branch. Any other parent
+/// has not moved, and the branch is rebased onto `fallback_base`.
+///
+/// A branch that already contains the parent's tip is left alone, because the user
+/// may have rebased it by hand while the sync was paused.
+fn rebase_onto_parent(
+    repo: &impl rung_git::GitOps,
+    branch: &str,
+    parent: &str,
+    fallback_base: Oid,
+    backup: &[(String, String)],
+) -> Result<()> {
+    let Some((_, old_sha)) = backup.iter().find(|(name, _)| name == parent) else {
+        return Ok(repo.rebase_onto(fallback_base)?);
+    };
+    let old_tip = Oid::from_str(old_sha).map_err(|e| {
+        Error::SyncFailed(format!(
+            "invalid backup commit '{old_sha}' for branch '{parent}': {e}"
+        ))
+    })?;
+    let parent_tip = repo.branch_commit(parent)?;
+    if repo.merge_base(repo.branch_commit(branch)?, parent_tip)? == parent_tip {
+        return Ok(());
+    }
+    Ok(repo.rebase_onto_from(parent_tip, old_tip)?)
+}
+
 /// Execute a sync operation.
 ///
-/// Rebases all branches in the plan onto their new bases. If a conflict occurs,
+/// Rebases each branch in the plan onto its parent's current tip. If a conflict occurs,
 /// the sync is paused and can be continued with `continue_sync` after resolution.
 ///
 /// # Errors
@@ -57,14 +89,19 @@ pub fn execute_sync(
             ))
         })?;
 
-        // Rebase onto new base
-        match repo.rebase_onto(new_base) {
+        match rebase_onto_parent(
+            repo,
+            &action.branch,
+            &action.parent_branch,
+            new_base,
+            &branches_to_backup,
+        ) {
             Ok(()) => {
                 // Success - mark as complete and save state
                 sync_state.advance();
                 state.save_sync_state(&sync_state)?;
             }
-            Err(rung_git::Error::RebaseConflict(files)) => {
+            Err(Error::Git(rung_git::Error::RebaseConflict(files))) => {
                 // Conflict - save state and return Paused
                 state.save_sync_state(&sync_state)?;
                 return Ok(SyncResult::Paused {
@@ -79,7 +116,7 @@ pub fn execute_sync(
                     let _ = repo.rebase_abort();
                 }
                 let _ = state.clear_sync_state();
-                return Err(e.into());
+                return Err(e);
             }
         }
     }
@@ -168,9 +205,10 @@ pub fn continue_sync(repo: &impl rung_git::GitOps, state: &impl StateStore) -> R
 
     // Process remaining branches (including the one moved to current_branch by advance())
     // Use while loop since advance() moves next branch from remaining to current_branch
-    // Load stack and default branch once before the loop for efficiency
+    // Load stack, default branch and backup once before the loop for efficiency
     let stack = state.load_stack()?;
     let default_branch = state.default_branch()?;
+    let backup = state.load_backup(&backup_id)?;
 
     while !sync_state.current_branch.is_empty() {
         let branch_name = sync_state.current_branch.clone();
@@ -186,13 +224,12 @@ pub fn continue_sync(repo: &impl rung_git::GitOps, state: &impl StateStore) -> R
         let parent_name = branch.parent.as_deref().unwrap_or(&default_branch);
         let parent_commit = repo.branch_commit(parent_name)?;
 
-        // Rebase onto parent's tip
-        match repo.rebase_onto(parent_commit) {
+        match rebase_onto_parent(repo, &branch_name, parent_name, parent_commit, &backup) {
             Ok(()) => {
                 sync_state.advance();
                 state.save_sync_state(&sync_state)?;
             }
-            Err(rung_git::Error::RebaseConflict(files)) => {
+            Err(Error::Git(rung_git::Error::RebaseConflict(files))) => {
                 state.save_sync_state(&sync_state)?;
                 return Ok(SyncResult::Paused {
                     at_branch: branch_name,
@@ -206,7 +243,7 @@ pub fn continue_sync(repo: &impl rung_git::GitOps, state: &impl StateStore) -> R
                     let _ = repo.rebase_abort();
                 }
                 let _ = state.clear_sync_state();
-                return Err(e.into());
+                return Err(e);
             }
         }
     }

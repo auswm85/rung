@@ -55,8 +55,19 @@ mod tests {
 
     /// Add a commit to the current branch
     fn add_commit(temp: &TempDir, git_repo: &git2::Repository, filename: &str, message: &str) {
+        commit_file(temp, git_repo, filename, "content", message);
+    }
+
+    /// Commit `content` to `filename` on the current branch
+    fn commit_file(
+        temp: &TempDir,
+        git_repo: &git2::Repository,
+        filename: &str,
+        content: &str,
+        message: &str,
+    ) {
         let sig = git2::Signature::now("Test", "test@example.com").unwrap();
-        fs::write(temp.path().join(filename), "content").unwrap();
+        fs::write(temp.path().join(filename), content).unwrap();
 
         let mut index = git_repo.index().unwrap();
         index.add_path(std::path::Path::new(filename)).unwrap();
@@ -826,5 +837,246 @@ mod tests {
         state.save_sync_state(&sync_state).unwrap();
 
         assert!(abort_sync(&rung_repo, &state).is_err());
+    }
+
+    // === Cascading a rebase through the stack (#271) ===
+
+    struct StackFixture {
+        temp: TempDir,
+        repo: rung_git::Repository,
+        git: git2::Repository,
+        state: State,
+        stack: Stack,
+        main: String,
+    }
+
+    impl StackFixture {
+        /// Commit `shared.txt` to main, then stack one single-commit branch per
+        /// `(branch, file)` pair, each writing its own name to its file.
+        fn new(branches: &[(&str, &str)]) -> Self {
+            let (temp, repo, git) = init_test_repo();
+            // The rebase subprocess needs a committer identity, and `git --version`
+            // is an editor that exists on every platform.
+            {
+                let mut cfg = git.config().unwrap();
+                cfg.set_str("user.name", "Test").unwrap();
+                cfg.set_str("user.email", "test@example.com").unwrap();
+                cfg.set_str("core.editor", "git --version").unwrap();
+            }
+            let state = State::new(temp.path()).unwrap();
+            state.init().unwrap();
+
+            let main = repo.current_branch().unwrap();
+            commit_file(&temp, &git, "shared.txt", "base\n", "Add shared");
+
+            let mut stack = Stack::new();
+            let mut parent = main.clone();
+            for (branch, file) in branches {
+                repo.create_branch(branch).unwrap();
+                repo.checkout(branch).unwrap();
+                commit_file(&temp, &git, file, &format!("{branch}\n"), branch);
+                stack.add_branch(StackBranch::try_new(*branch, Some(parent)).unwrap());
+                parent = (*branch).to_string();
+            }
+            state.save_stack(&stack).unwrap();
+
+            Self {
+                temp,
+                repo,
+                git,
+                state,
+                stack,
+                main,
+            }
+        }
+
+        fn commit_on(&self, branch: &str, file: &str, content: &str, message: &str) {
+            self.git.set_head(&format!("refs/heads/{branch}")).unwrap();
+            self.git
+                .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+                .unwrap();
+            commit_file(&self.temp, &self.git, file, content, message);
+        }
+
+        fn plan(&self) -> SyncPlan {
+            create_sync_plan(&self.repo, &self.stack, &self.main).unwrap()
+        }
+
+        fn sync(&self) -> SyncResult {
+            execute_sync(&self.repo, &self.state, self.plan()).unwrap()
+        }
+
+        /// Assert every branch contains its parent's tip, and that main..top is
+        /// exactly `commits` long.
+        fn assert_stacked(&self, commits: usize) {
+            let mut top = self.main.as_str();
+            for branch in &self.stack.branches {
+                let parent = branch.parent.as_deref().unwrap();
+                let parent_tip = self.repo.branch_commit(parent).unwrap();
+                let tip = self.repo.branch_commit(&branch.name).unwrap();
+                assert_eq!(
+                    self.repo.merge_base(parent_tip, tip).unwrap(),
+                    parent_tip,
+                    "{} is not on the tip of {parent}",
+                    branch.name
+                );
+                top = branch.name.as_str();
+            }
+            let main_tip = self.repo.branch_commit(&self.main).unwrap();
+            let top_tip = self.repo.branch_commit(top).unwrap();
+            let count = self.repo.count_commits_between(main_tip, top_tip).unwrap();
+            assert_eq!(count, commits, "commits in {}..{top}", self.main);
+        }
+    }
+
+    #[test]
+    fn test_sync_moves_whole_stack_in_one_pass() {
+        let fx = StackFixture::new(&[
+            ("feature-a", "a.txt"),
+            ("feature-b", "b.txt"),
+            ("feature-c", "c.txt"),
+        ]);
+        fx.commit_on(&fx.main, "main.txt", "main\n", "Main moves");
+
+        assert!(matches!(fx.sync(), SyncResult::Complete { .. }));
+
+        fx.assert_stacked(3);
+    }
+
+    #[test]
+    fn test_sync_moves_child_when_parent_gained_a_commit() {
+        let fx = StackFixture::new(&[("feature-a", "a.txt"), ("feature-b", "b.txt")]);
+        fx.commit_on("feature-a", "a2.txt", "a2\n", "Second commit on feature-a");
+        fx.commit_on(&fx.main, "main.txt", "main\n", "Main moves");
+
+        assert!(matches!(fx.sync(), SyncResult::Complete { .. }));
+
+        fx.assert_stacked(3);
+    }
+
+    #[test]
+    fn test_continue_sync_moves_children_after_parent_resolution() {
+        let fx = StackFixture::new(&[
+            ("feature-a", "shared.txt"),
+            ("feature-b", "b.txt"),
+            ("feature-c", "c.txt"),
+        ]);
+        fx.commit_on(&fx.main, "shared.txt", "main\n", "Main edits shared");
+
+        match fx.sync() {
+            SyncResult::Paused { at_branch, .. } => assert_eq!(at_branch, "feature-a"),
+            other => panic!("expected Paused, got {other:?}"),
+        }
+
+        // Neither side's content, so feature-a's old commit no longer applies cleanly.
+        fs::write(fx.temp.path().join("shared.txt"), "resolved\n").unwrap();
+        let add = std::process::Command::new("git")
+            .args(["add", "shared.txt"])
+            .current_dir(fx.temp.path())
+            .output()
+            .unwrap();
+        assert!(add.status.success());
+
+        // `rung sync --continue` is a new process, so it opens the repository afresh.
+        let repo = rung_git::Repository::open(fx.temp.path()).unwrap();
+        let result = continue_sync(&repo, &fx.state).unwrap();
+        assert!(
+            matches!(result, SyncResult::Complete { .. }),
+            "expected Complete, got {result:?}"
+        );
+        fx.assert_stacked(3);
+    }
+
+    #[test]
+    fn test_continue_sync_keeps_child_rebased_by_hand() {
+        let fx = StackFixture::new(&[("feature-a", "shared.txt"), ("feature-b", "b.txt")]);
+        let old_a = fx.repo.branch_commit("feature-a").unwrap();
+        fx.commit_on(&fx.main, "shared.txt", "main\n", "Main edits shared");
+        fx.commit_on(
+            &fx.main,
+            "shared.txt",
+            "main 2\n",
+            "Main edits shared again",
+        );
+        assert!(matches!(fx.sync(), SyncResult::Paused { .. }));
+
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(fx.temp.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed: {out:?}");
+        };
+        fs::write(fx.temp.path().join("shared.txt"), "resolved\n").unwrap();
+        git(&["add", "shared.txt"]);
+        git(&["rebase", "--continue"]);
+        git(&["checkout", "feature-b"]);
+        git(&["rebase", "--onto", "feature-a", &old_a.to_string()]);
+        let by_hand = fx.repo.branch_commit("feature-b").unwrap();
+
+        let repo = rung_git::Repository::open(fx.temp.path()).unwrap();
+        let result = continue_sync(&repo, &fx.state).unwrap();
+        assert!(
+            matches!(result, SyncResult::Complete { .. }),
+            "expected Complete, got {result:?}"
+        );
+        assert_eq!(repo.branch_commit("feature-b").unwrap(), by_hand);
+        fx.assert_stacked(2);
+    }
+
+    /// Predicted conflicts as (branch, parent, commit summaries, files).
+    fn predicted(fx: &StackFixture) -> Vec<(String, String, Vec<String>, Vec<String>)> {
+        predict_sync_conflicts(&fx.repo, &fx.plan())
+            .unwrap()
+            .branches
+            .iter()
+            .map(|b| {
+                (
+                    b.branch.clone(),
+                    b.onto.clone(),
+                    b.conflicts
+                        .iter()
+                        .map(|c| c.commit_summary.clone())
+                        .collect(),
+                    b.conflicting_files()
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// The only conflict is feature-b's own commit, on `shared.txt`.
+    fn feature_b_conflict() -> Vec<(String, String, Vec<String>, Vec<String>)> {
+        vec![(
+            "feature-b".to_string(),
+            "feature-a".to_string(),
+            vec!["feature-b".to_string()],
+            vec!["shared.txt".to_string()],
+        )]
+    }
+
+    #[test]
+    fn test_predict_conflict_two_levels_down() {
+        let fx = StackFixture::new(&[("feature-a", "a.txt"), ("feature-b", "shared.txt")]);
+        fx.commit_on(&fx.main, "shared.txt", "main\n", "Main edits shared");
+
+        assert_eq!(predicted(&fx), feature_b_conflict());
+    }
+
+    #[test]
+    fn test_predict_conflict_with_commit_parent_gained() {
+        let fx = StackFixture::new(&[("feature-a", "a.txt"), ("feature-b", "shared.txt")]);
+        fx.commit_on(
+            "feature-a",
+            "shared.txt",
+            "a2\n",
+            "Second commit on feature-a",
+        );
+        fx.commit_on(&fx.main, "main.txt", "main\n", "Main moves");
+
+        assert_eq!(predicted(&fx), feature_b_conflict());
     }
 }
